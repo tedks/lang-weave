@@ -211,7 +211,11 @@ try {
   // Filtering is synchronous on input, so the row count right after fill is already the result.
   const search = (query) => words.locator('#search').fill(query);
   await search(rated);
-  await until(() => rendered(), (n) => n > 0 && n < first, 'filtered list');
+  const matches = list.rows.filter((item) => [item.target, item.gloss, item.sense]
+    .some((value) => value && fold(value).includes(fold(rated)))).length;
+  assert.ok(matches > 0 && matches < total);
+  assert.equal(await rendered(), Math.min(first, matches));
+  assert.equal(await words.locator('#count').textContent(), `${matches} ${matches === 1 ? 'word' : 'words'} of ${total}`);
   assert.equal(await row(rated).count(), 1);
   for (const text of await words.locator('#words li[data-id]').allTextContents()) {
     assert.ok(fold(text).includes(fold(rated)), `row "${text}" does not contain ${rated}`);

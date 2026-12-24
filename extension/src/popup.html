@@ -10,8 +10,10 @@
   h1 { font-size: 16px; margin: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .row label { display: flex; align-items: center; gap: 6px; }
-  section { border-top: 1px solid var(--ui-border); margin-top: 12px; padding-top: 10px; }
-  p { margin: 8px 0; }
+  section { border-top: 1px solid var(--ui-border); margin-top: 7px; padding-top: 6px; }
+  p { margin: 5px 0; }
+  #discoveryPanel:has(#discoverySuggestion:not([hidden])) #discoveryHint,
+  body:has(#discoverySuggestion:not([hidden])) .offline-note { display: none; }
   .small { color: var(--ui-muted); font-size: 12px; overflow-wrap: anywhere; }
   .error { color: var(--ui-danger); }
   #siteName { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -35,17 +37,6 @@
   <section>
     <label class="row" for="siteEnabled"><span id="siteName" data-i18n="popup_this_site">This site</span><input type="checkbox" id="siteEnabled" disabled></label>
   </section>
-  <section>
-    <strong data-i18n="offline_heading">Practice offline</strong>
-    <p class="small" data-i18n="offline_note">No key or site access needed.</p>
-    <p class="practice-links">
-      <a id="openWelcome" href="welcome.html#demoHeading" target="_blank" rel="noopener" data-i18n="popup_read_sample">Read a sample</a>
-      <a id="openParagraph" href="paragraph.html" target="_blank" rel="noopener" data-i18n="paragraph_title">Practice a paragraph</a>
-    </p>
-    <p id="today" class="small"></p>
-    <p id="week" class="small"></p>
-    <button id="primary" type="button" data-i18n="popup_practice">Practice</button>
-  </section>
   <section id="discoveryPanel" hidden>
     <label class="row" for="pageDiscovery"><span data-i18n="discovery_label">Suggest new Spanish words</span><input type="checkbox" id="pageDiscovery" aria-describedby="discoveryHint"></label>
     <p class="small" id="discoveryHint"></p>
@@ -58,6 +49,17 @@
     </div>
     <p role="status" class="small" id="discoveryStatus"></p>
     <button type="button" id="reviewDiscovery" hidden data-i18n="discovery_review">Review this word</button>
+  </section>
+  <section>
+    <strong data-i18n="offline_heading">Practice offline</strong>
+    <p class="small offline-note" data-i18n="offline_note">No key or site access needed.</p>
+    <p class="practice-links">
+      <a id="openWelcome" href="welcome.html#demoHeading" target="_blank" rel="noopener" data-i18n="popup_read_sample">Read a sample</a>
+      <a id="openParagraph" href="paragraph.html" target="_blank" rel="noopener" data-i18n="paragraph_title">Practice a paragraph</a>
+    </p>
+    <p id="today" class="small"></p>
+    <p id="week" class="small"></p>
+    <button id="primary" type="button" data-i18n="popup_practice">Practice</button>
   </section>
   <div id="budgetRecovery" class="small" hidden role="status">
     <p id="budgetWarning"></p>

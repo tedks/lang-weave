@@ -74,8 +74,17 @@ const fold = (value) => String(value || '').normalize('NFD').replace(/(\p{Script
 function matching() {
   const query = fold($('search').value);
   const stage = $('stage').value;
-  return list.rows.filter((row) => (!stage || row.stage === stage) &&
-    (!query || [row.target, row.gloss, row.sense].some((value) => fold(value).includes(query))));
+  // A short exact form such as Spanish “y” can have more substring hits than
+  // fit in one batch. Keep exact forms and glosses reachable on the first page.
+  const exact = [], partial = [];
+  for (const row of list.rows) {
+    if (stage && row.stage !== stage) continue;
+    if (!query) { partial.push(row); continue; }
+    const fields = [row.target, row.gloss, row.sense].map(fold);
+    if (fields.includes(query)) exact.push(row);
+    else if (fields.some((field) => field.includes(query))) partial.push(row);
+  }
+  return exact.concat(partial);
 }
 
 function button(label, onClick, { disabled = false, title = '' } = {}) {

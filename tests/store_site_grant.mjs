@@ -168,7 +168,12 @@ try {
   assert.deepEqual(await testWhileBlocked(), { ok: false, category: 'consent_required' });
   assert.deepEqual(await sentBodies(), expected);
   assert.equal(await settings.locator('#removeKey').isEnabled(), true, 'withdrawal preserves the stored key');
-  await suggest.waitFor({ state: 'visible' }); // revocation makes a previously enabled host eligible again
+  await welcome.locator('#siteSuggestion').waitFor({ state: 'hidden' });
+  assert.equal(await suggest.isVisible(), false, 'local practice does not solicit a site grant');
+  await welcome.locator('#onlySites').click();
+  await settings.locator('#testKey:enabled').waitFor();
+  assert.equal(await hasX(), false);
+  await suggest.waitFor({ state: 'visible' }); // a revoked host is eligible again after opt-in
   const xOverride = (enabled) => saveSite({ siteOverride: { host: 'x.com', enabled } });
   await xOverride(null);
   const broad = 'https://*/*';
