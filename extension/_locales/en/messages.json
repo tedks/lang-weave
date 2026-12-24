@@ -323,11 +323,19 @@
   },
   "popup_read_sample": {
     "message": "Read a sample",
-    "description": "Toolbar popup: open the built-in offline reading samples after setup."
+    "description": "Link to the bundled offline reading samples."
+  },
+  "offline_heading": {
+    "message": "Practice offline",
+    "description": "Heading above local practice shortcuts."
+  },
+  "offline_note": {
+    "message": "No key or site access needed.",
+    "description": "Toolbar popup: local practice requirements."
   },
   "popup_welcome_route": {
     "message": "Review privacy choices",
-    "description": "Toolbar popup: link back to first-run privacy choices while consent is pending."
+    "description": "Toolbar popup: return to the explanation and consent choices at any time."
   },
   "popup_state_off": {
     "message": "Off",
@@ -342,7 +350,7 @@
     "description": "Toolbar popup: status line after the reader chose local features only."
   },
   "popup_state_needs_key": {
-    "message": "Add a Gemini key to start",
+    "message": "To read on websites, save a Gemini key in Settings. Then turn on the site in this popup.",
     "description": "Toolbar popup: status line when no Gemini API key is saved."
   },
   "popup_state_site_off": {
@@ -364,6 +372,10 @@
   "popup_error_reload": {
     "message": "Reload this page to start. Chrome blocks extensions on some pages.",
     "description": "Toolbar popup: error shown when Lang Weave cannot start on the open tab."
+  },
+  "popup_site_unchanged": {
+    "message": "Site access did not change. Try again on an English article, or practice offline.",
+    "description": "Toolbar popup: site choice could not be applied."
   },
   "popup_reading_reload": {
     "message": "If earlier woven words stopped responding after the update, refresh this page when you’re ready.",
@@ -647,6 +659,10 @@
     "message": "See what Gemini receives, or change your answer",
     "description": "Settings page: link to step 2 of the welcome page."
   },
+  "options_jump_key": {
+    "message": "Go to Gemini key",
+    "description": "Settings shortcut to the key field after agreement."
+  },
   "options_new_sites_label": {
     "message": "Other sites",
     "description": "Settings page: label of the selector for sites not listed as exceptions."
@@ -856,7 +872,7 @@
     "description": "Settings page: access note when sites are on by default but Chrome has not granted access to all of them."
   },
   "options_access_off": {
-    "message": "Off on sites until you turn them on here.",
+    "message": "Open an English article and turn on its site in the Lang Weave popup. Allow access if Chrome asks.",
     "description": "Settings page: access note when new sites start off."
   },
   "options_level_value": {
@@ -994,7 +1010,7 @@
     "description": "First-run welcome page: browser tab title and main heading."
   },
   "welcome_intro": {
-    "message": "Learn another language while reading English pages.",
+    "message": "Try Spanish or Paraguayan Guaraní in English text. Samples and paragraph practice stay on this device. No key or site access needed.",
     "description": "First-run welcome page: introduction under the main heading."
   },
   "welcome_demo_heading": {
@@ -1034,8 +1050,50 @@
     "description": "Title of an offline reading passage on Welcome."
   },
   "welcome_demo_help": {
-    "message": "Hover over or focus an underlined word for its meaning. Click it or press Enter or Space to flip it. This bundled sample stays on your device. Choose your reading language in Settings.",
+    "message": "Hover over or focus an underlined word for its meaning. Click or press Enter or Space to flip it back and forth. This sample won’t change your settings or progress.",
     "description": "First-run welcome page: how to use the sample passage above it."
+  },
+  "welcome_next": {
+    "message": "Next passage",
+    "description": "Welcome: cycle to the next bundled sample."
+  },
+  "welcome_flipped": {
+    "message": "$COUNT$ of $TOTAL$ words flipped",
+    "description": "Welcome: distinct words flipped in the current sample.",
+    "placeholders": {
+      "COUNT": {
+        "content": "$1",
+        "example": "2"
+      },
+      "TOTAL": {
+        "content": "$2",
+        "example": "9"
+      }
+    }
+  },
+  "welcome_complete": {
+    "message": "$COUNT$. Try another passage or practice your own text.",
+    "description": "Welcome: all words in this sample have been flipped.",
+    "placeholders": {
+      "COUNT": {
+        "content": "$1",
+        "example": "9 of 9 words flipped"
+      }
+    }
+  },
+  "welcome_practice_hint": {
+    "message": "$PRACTICE$ with your own English text or choose “Use example”.",
+    "description": "Welcome: next step after a sample.",
+    "placeholders": {
+      "PRACTICE": {
+        "content": "$1",
+        "example": "Practice a paragraph"
+      }
+    }
+  },
+  "welcome_back": {
+    "message": "Back to the sample and practice",
+    "description": "Welcome: return to offline practice after choosing local features only."
   },
   "welcome_privacy_heading": {
     "message": "2. Choose whether to use Gemini",
@@ -1146,12 +1204,12 @@
     "description": "First-run welcome page: button that allows x.com."
   },
   "welcome_learn_heading": {
-    "message": "3. Add a key and start learning",
+    "message": "3. Adjust your learning settings (optional)",
     "description": "First-run welcome page: heading of step 3. Keep the number."
   },
   "welcome_learn_key": {
-    "message": "Open Settings to get a Gemini key, save it, and test it. The key stays in extension storage and is sent to Google with model requests.",
-    "description": "First-run welcome page: how to add and test the Gemini key."
+    "message": "For website reading, save a Gemini key in Settings. Open an English article, then use the Lang Weave popup to turn on that site and allow access if Chrome asks.",
+    "description": "Welcome: next steps for website reading after agreement."
   },
   "welcome_open_settings": {
     "message": "Open settings",

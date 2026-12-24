@@ -40,7 +40,6 @@ async function refresh() {
   primary = primaryAction(progress || status.review);
   $('primary').textContent = primary.label;
   const state = readingState(c, tab?.url, status.modelStatus);
-  $('openWelcome').textContent = c.consent === 'agreed' ? t('popup_read_sample') : t('popup_welcome_route');
   $('operation').textContent = status.modelStatus?.category === 'key_isolation_unavailable'
     ? statusLabel(status.modelStatus)
     : state === 'paused' ? t('popup_state_off')
@@ -72,7 +71,8 @@ $('siteEnabled').addEventListener('change', (e) => run(async () => {
     // Send directly from the click so the worker can request access in this gesture.
     const result = await send({ type: 'setReadingSite', tabId: tab.id, url: tab.url,
       enabled: e.target.checked, requestAccess: !hasSiteAccess(tab.url, status.config.origins) });
-    if (result?.reload) $('notice').textContent = t('popup_error_reload');
+    if (!result?.ok) $('notice').textContent = t('popup_site_unchanged');
+    else if (result.reload) $('notice').textContent = t('popup_error_reload');
   } finally {
     await refresh();
   }
@@ -98,10 +98,6 @@ $('openSettings').addEventListener('click', (e) => {
 $('openWords').addEventListener('click', (e) => {
   e.preventDefault();
   void run(() => chrome.tabs.create({ url: chrome.runtime.getURL('src/words.html') }));
-});
-$('openWelcome').addEventListener('click', (e) => {
-  e.preventDefault();
-  void run(() => chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome.html') }));
 });
 
 void run(async () => {

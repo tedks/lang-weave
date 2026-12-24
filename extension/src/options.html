@@ -12,6 +12,8 @@
   h2 { margin-top: 0; }
   section { background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; padding: 1.25rem; margin: 1.25rem 0; }
   .muted { color: var(--ui-muted); }
+  a { color: inherit; }
+  .shortcuts { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
   .error { color: var(--ui-danger); }
   .field { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 1fr); gap: .25rem 1rem; margin: 1rem 0; align-items: center; }
   .field .hint { grid-column: 1 / -1; margin: 0; }
@@ -32,6 +34,16 @@
 <main>
   <h1 data-i18n="options_heading">Settings</h1>
   <p class="muted" data-i18n="options_intro">Choose how Lang Weave learns from the sites you allow.</p>
+  <p id="consentNote" class="muted"></p>
+  <div class="shortcuts" id="welcomeLink">
+    <a href="welcome.html#privacyHeading" data-i18n="options_consent_link">See what Gemini receives, or change your answer</a>
+    <button id="jumpToKey" type="button" hidden data-i18n="options_jump_key">Go to Gemini key</button>
+  </div>
+  <p class="shortcuts">
+    <strong data-i18n="offline_heading">Practice offline</strong>
+    <a href="welcome.html#demoHeading" target="_blank" rel="noopener" data-i18n="popup_read_sample">Read a sample</a>
+    <a href="paragraph.html" target="_blank" rel="noopener" data-i18n="paragraph_title">Practice a paragraph</a>
+  </p>
   <p id="operation" class="muted" role="status"></p>
   <section aria-labelledby="learningHeading">
     <h2 id="learningHeading" data-i18n="options_learning_heading">Learning</h2>
@@ -40,7 +52,7 @@
     <details><summary data-i18n="options_add_language_summary">Add a language</summary>
       <p class="muted" data-i18n="options_add_language_intro">Generated vocabulary is experimental. Add your Gemini key below first. Use a language code such as fr or ja.</p>
       <div class="field"><label for="newLanguage" data-i18n="options_new_language_label">Language code</label><input id="newLanguage" maxlength="20" placeholder="fr" autocomplete="off"><p class="hint muted" data-i18n="options_new_language_hint">Gemini receives the language code and its name with your key. The new pack is stored only in this extension.</p></div>
-      <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html" data-i18n="options_welcome_page">welcome page</a>.</p>
+      <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html#privacyHeading" data-i18n="options_welcome_page">welcome page</a>.</p>
       <button id="addLanguage" type="button" disabled data-i18n="options_generate_vocabulary">Generate vocabulary</button>
     </details>
     <p class="muted" data-i18n="options_level_info">Current effective level: <span id="levelInfo"></span></p>
@@ -57,8 +69,6 @@
   <section aria-labelledby="sitesHeading">
     <h2 id="sitesHeading" data-i18n="options_sites_heading">Sites and privacy</h2>
     <p data-i18n="options_age_notice">The Gemini API requires users to be 18 or older.</p>
-    <p id="consentNote" class="muted"></p>
-    <p id="welcomeLink"><a href="welcome.html" data-i18n="options_consent_link">See what Gemini receives, or change your answer</a></p>
     <div class="field"><label for="newSitesEnabled" data-i18n="options_new_sites_label">Other sites</label><select id="newSitesEnabled"><option value="true" data-i18n="options_new_sites_on">On by default</option><option value="false" data-i18n="options_new_sites_off">Only sites I turn on</option></select><p class="hint muted" data-i18n="options_new_sites_hint">Choose whether new permitted sites start on; sensitive sites still start off. Make the first choice on the welcome page.</p></div>
     <button id="grantSites" type="button" hidden data-i18n="options_grant_sites">Allow all websites</button>
     <p id="accessNote" class="muted"></p>
@@ -73,7 +83,7 @@
     <p class="muted" data-i18n="options_call_cap_note">Lang Weave allows up to 1,000 model calls per local day. This is a request cap, not a spending limit; provider quotas and pricing still apply.</p>
     <div class="actions"><button id="saveKey" type="button" data-i18n="options_save_key">Save key</button><button id="testKey" type="button" disabled data-i18n="options_test_key">Test key</button><button id="removeKey" type="button" data-i18n="options_remove_key">Remove key</button></div>
     <p class="muted" data-i18n="options_test_key_note">Test key sends “Reply OK.” to Gemini with your key.</p>
-    <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html" data-i18n="options_welcome_page">welcome page</a>.</p>
+    <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html#privacyHeading" data-i18n="options_welcome_page">welcome page</a>.</p>
     <div id="keyFeedback" class="muted" role="status" aria-live="polite"></div>
   </section>
   <section aria-labelledby="dataHeading">

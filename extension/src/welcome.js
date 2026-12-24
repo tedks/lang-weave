@@ -31,6 +31,21 @@ if (typeof document !== 'undefined') {
   if (placementPanel) mountPlacement(placementPanel);
 }
 if (typeof document !== 'undefined' && document.getElementById('demo')) {
+  // Jump links are navigation only. Restore Welcome's exact sender URL before any worker message.
+  const view = document.defaultView;
+  const section = view.location.hash;
+  if (section === '#demoHeading' || section === '#privacyHeading')
+    view.history.replaceState(null, '', view.location.pathname + view.location.search);
+  const demoHeading = document.getElementById('demoHeading');
+  const privacyHeading = document.getElementById('privacyHeading');
+  const back = document.getElementById('backToSample');
+  const keySetup = document.getElementById('keySetup');
+  const siteSuggestion = document.getElementById('siteSuggestion');
+  const goTo = (heading) => {
+    heading.scrollIntoView();
+    heading.focus({ preventScroll: true });
+  };
+  back.addEventListener('click', () => goTo(demoHeading));
   void mountWelcomeDemo(document.getElementById('demo'), document.getElementById('demoLanguage'));
 
   const status = document.getElementById('choiceStatus');
@@ -51,6 +66,10 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
     catch { /* report the press alone */ }
     if (read !== reads) return; // a newer answer is being shown
     again.hidden = !returning;
+    const state = stored && consentState(stored[CONSENT_KEY]);
+    keySetup.hidden = state !== 'agreed';
+    back.hidden = state !== 'declined';
+    siteSuggestion.hidden = !state || state === 'declined';
     const text = [news, stored ? answerText(stored) : ''].filter(Boolean).join(' ');
     if (status.textContent !== text) status.textContent = text;
   };
@@ -99,10 +118,11 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
     if (area === 'local' && (Object.hasOwn(changes, CONSENT_KEY) || Object.hasOwn(changes, 'settings'))) void showAnswer();
   });
   void showAnswer().then(() => {
-    if (again.hidden) return;
-    // This reader is here to answer, so start at the explanation rather than the sample above it.
-    document.getElementById('privacyHeading').scrollIntoView();
-    again.focus({ preventScroll: true });
+    if (section === '#demoHeading') goTo(demoHeading);
+    else if (!again.hidden) {
+      privacyHeading.scrollIntoView();
+      again.focus({ preventScroll: true });
+    } else if (section === '#privacyHeading') goTo(privacyHeading);
   });
   if (suggestX()) {
     const suggestion = document.getElementById('suggestX');

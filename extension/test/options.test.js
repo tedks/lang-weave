@@ -90,6 +90,10 @@ test('options works without a tab; settings, exception reset and key removal rou
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('wordInfo').textContent === '30 Spanish words');
     expect($('notice').textContent).toBe('');
+    expect($('jumpToKey').hidden).toBe(false);
+    $('jumpToKey').click();
+    expect(window.document.activeElement).toBe($('apiKey'));
+    expect($('accessNote').textContent).toContain('Lang Weave popup');
     // A superseded request can reject after the latest refresh has already recovered.
     let rejectStatus;
     delayedStatus = new Promise((_, reject) => { rejectStatus = reject; });
@@ -105,6 +109,7 @@ test('options works without a tab; settings, exception reset and key removal rou
     isolationUnavailable = true;
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('keyFeedback').textContent === 'This browser cannot keep the key private. Update Chrome to 140 or newer.');
+    expect($('jumpToKey').hidden).toBe(true);
     isolationUnavailable = false;
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('keyFeedback').textContent === '');
@@ -164,6 +169,7 @@ test('options works without a tab; settings, exception reset and key removal rou
     $('apiKey').value = 'synthetic-key';
     $('saveKey').click();
     await waitFor(() => $('keyFeedback').textContent === 'Saved ✓');
+    expect($('jumpToKey').hidden).toBe(true);
     expect($('apiKey').value).toBe('');
     expect($('testKey').disabled).toBe(false);
     $('testKey').click();
@@ -217,8 +223,9 @@ test('options renders its multi-part sentences and dynamic notes as the exact En
     expect(text($('wordInfo').parentElement)).toBe('Eligible vocabulary: 21 French words (not words learned). Recall reviews due: 4.');
     expect(text($('version').parentElement)).toBe('Lang Weave version 0.12.18 · AGPL-3.0-or-later license · NOTICE and upstream credits');
     expect(text($('updateVersion').parentElement)).toBe("Update 0.12.19 didn't load by itself: click the reload arrow on Lang Weave in the extensions page.");
-    expect(text($('welcomeLink'))).toBe('See what Gemini receives, or change your answer');
-    expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html');
+    expect(text($('welcomeLink').querySelector('a'))).toBe('See what Gemini receives, or change your answer');
+    expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html#privacyHeading');
+    expect($('jumpToKey').hidden).toBe(true);
     expect([...$('language').options].map((o) => o.textContent)).toEqual(['Spanish', 'French · experimental']);
     expect($('consentNote').textContent).toBe('Nothing goes to Gemini until you agree on the welcome page.');
     expect($('newSitesEnabled').disabled).toBe(true);

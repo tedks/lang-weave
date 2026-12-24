@@ -69,6 +69,15 @@ export async function mountWelcomeDemo(demo, picker) {
   const doc = demo.ownerDocument;
   const spanishPassage = demo.textContent;
   const passagePicker = doc.getElementById('demoPassage');
+  const next = doc.getElementById('nextPassage');
+  const progress = doc.getElementById('demoProgress');
+  const flipped = new Set();
+  let total;
+  const showProgress = () => {
+    if (!progress) return;
+    const count = t('welcome_flipped', flipped.size, total);
+    progress.textContent = flipped.size === total ? t('welcome_complete', count) : count;
+  };
   function populatePassages() {
     if (!passagePicker) return;
     passagePicker.replaceChildren();
@@ -92,7 +101,9 @@ export async function mountWelcomeDemo(demo, picker) {
     revert(demo);
     const index = passagePicker?.selectedIndex ?? 0;
     demo.textContent = samplesFor(picker.value)[index].text ?? spanishPassage;
-    applySwaps(demo, demoSwaps(picker.value, index), undefined, languageTag());
+    flipped.clear();
+    total = applySwaps(demo, demoSwaps(picker.value, index), undefined, languageTag());
+    showProgress();
   };
   const swapAt = (event) => {
     const span = event.target.closest?.('.fw-word');
@@ -129,7 +140,10 @@ export async function mountWelcomeDemo(demo, picker) {
     if (!span) return;
     event.preventDefault();
     hideTip();
-    toggle(span, languageName(picker.value));
+    if (toggle(span, languageName(picker.value)) && !flipped.has(span)) {
+      flipped.add(span);
+      showProgress();
+    }
   };
   demo.addEventListener('click', flip);
   demo.addEventListener('keydown', (event) => {
@@ -160,6 +174,14 @@ export async function mountWelcomeDemo(demo, picker) {
   if (passagePicker) {
     passagePicker.addEventListener('change', render);
     passagePicker.disabled = false;
+  }
+  if (passagePicker && next) {
+    next.addEventListener('click', () => {
+      passagePicker.selectedIndex = (passagePicker.selectedIndex + 1) % passagePicker.options.length;
+      render();
+      demo.querySelector('.fw-word')?.focus();
+    });
+    next.disabled = false;
   }
   picker.disabled = false;
 }

@@ -44,6 +44,7 @@ async function renderSettings(generation) {
   const c = status.config;
   const s = c.settings;
   const agreed = c.consent === 'agreed';
+  $('jumpToKey').hidden = !agreed || c.hasKey || status.modelStatus?.category === 'key_isolation_unavailable';
   $('update').hidden = !status.update;
   $('updateVersion').textContent = status.update || '';
   $('newSitesEnabled').value = String(s.newSitesEnabled);
@@ -165,6 +166,7 @@ const saveKey = () => run(async () => {
   $('apiKey').value = '';
   $('keyFeedback').textContent = t('options_key_saved');
 });
+$('jumpToKey').addEventListener('click', () => $('apiKey').focus());
 $('saveKey').addEventListener('click', saveKey);
 $('apiKey').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); void saveKey(); }

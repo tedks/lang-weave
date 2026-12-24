@@ -1190,10 +1190,10 @@ describe('the popup, badge and Settings', () => {
   });
 
   test('the popup says why reading is off, and what turning a site on sends', async () => {
-    for (const [consent, line, link] of [
-      ['undecided', 'Reading is paused until you choose whether to use Gemini.', 'Review privacy choices'],
-      ['declined', 'Gemini is off. Practice and review still work.', 'Review privacy choices'],
-      ['agreed', 'This site needs your OK. Turning it on sends its readable text to Gemini.', 'Read a sample'],
+    for (const [consent, line] of [
+      ['undecided', 'Reading is paused until you choose whether to use Gemini.'],
+      ['declined', 'Gemini is off. Practice and review still work.'],
+      ['agreed', 'This site needs your OK. Turning it on sends its readable text to Gemini.'],
     ]) await isolated(async () => {
       const window = load('popup');
       globalThis.chrome = {
@@ -1207,7 +1207,8 @@ describe('the popup, badge and Settings', () => {
       await import(`../src/popup.js?consent-${++pages}`);
       const $ = (id) => window.document.getElementById(id);
       await until(() => $('operation').textContent === line, line);
-      expect($('openWelcome').textContent).toBe(link);
+      expect($('openWelcome').textContent).toBe('Read a sample');
+      expect($('openPrivacy').textContent).toBe('Review privacy choices');
       expect($('siteEnabled').disabled).toBe(false); // the site choice also serves Add to Lang Weave, which is local
       expect($('primary').textContent).toBe('Practice');
     });
@@ -1243,9 +1244,9 @@ describe('the popup, badge and Settings', () => {
       expect(reasons.map(({ hidden }) => hidden)).toEqual([agreed, agreed]);
       for (const reason of reasons) {
         expect(reason.textContent).toBe('Available after you agree on the welcome page.');
-        expect(reason.querySelector('a').getAttribute('href')).toBe('welcome.html');
+        expect(reason.querySelector('a').getAttribute('href')).toBe('welcome.html#privacyHeading');
       }
-      expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html');
+      expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html#privacyHeading');
       expect($('accessNote').textContent).toBe(agreed ? 'Chrome needs your OK before it can run on other sites.' : '');
     });
   });
