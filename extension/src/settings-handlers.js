@@ -108,6 +108,14 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       if (current.apiKey !== before.apiKey || cleanSettings(current.settings).model !== model) throw new Error('Model settings changed while generating; try again');
       await store.set({ epoch: crypto.randomUUID(), [PACKS_KEY]: { ...packs, [code]: pack },
         settings: cleanSettings({ ...current.settings, language: code }) });
+      // A refusal takes effect immediately even while its storage write waits
+      // for this lock. Restore the exact previous selection and pack contents
+      // before releasing the lock. Keep the request counted and the epoch fresh.
+      if (withdrawalsAtStart !== withdrawals) {
+        await store.set({ settings: current.settings, [PACKS_KEY]: current[PACKS_KEY] ?? {},
+          epoch: crypto.randomUUID() });
+        throw choiceChanged();
+      }
     });
     await broadcast();
     return { ok: true, language: code };

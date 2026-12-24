@@ -449,6 +449,35 @@ describe('stopping', () => {
     expect(other.data.settings.language).toBe('es');
   }));
 
+  test('withdrawal during the final pack write restores the previous selection and packs', () => isolated(async () => {
+    let existing;
+    for (const stop of [false, true]) {
+      const worker = await boot(agreedProfile(existing ? { languagePacks: existing } : {}));
+      const original = structuredClone(worker.data.settings);
+      const held = worker.holdWrite('languagePacks');
+      const generating = worker.generate();
+      const proposed = await held.entered;
+      expect(proposed.fr).toBeDefined();
+      const stopping = stop ? worker.stop() : null;
+      await tick();
+      held.release();
+      if (!stop) {
+        expect(await generating).toEqual({ ok: true, language: 'fr' });
+        expect(worker.data.settings.language).toBe('fr');
+        expect(worker.data.languagePacks).toEqual(proposed);
+        existing = { de: structuredClone(proposed.fr) };
+        continue;
+      }
+      expect((await generating).error).toContain('choice changed');
+      expect(await stopping).toEqual({ ok: true });
+      expect(worker.data.settings).toEqual(original);
+      expect(worker.data.languagePacks).toEqual(existing);
+      expect(worker.data[CONSENT_KEY]).toEqual(consentRecord(false));
+      expect(worker.sent).toHaveLength(1);
+      expect(worker.data.modelCalls.count).toBe(1);
+    }
+  }));
+
   test('renewed agreement cannot install a pack requested before withdrawal', () => isolated(async () => {
     const worker = await boot(agreedProfile());
     const held = worker.holdReply();
