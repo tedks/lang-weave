@@ -193,10 +193,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-chrome.permissions.onAdded.addListener(discovery.clearAll);
-chrome.permissions.onRemoved.addListener(discovery.clearAll);
-chrome.permissions.onAdded.addListener(permissionsChanged);
-chrome.permissions.onRemoved.addListener(permissionsChanged);
+function invalidatePermissions() {
+  const result = permissionsChanged();
+  discovery.clearAll();
+  return result;
+}
+chrome.permissions.onAdded.addListener(invalidatePermissions);
+chrome.permissions.onRemoved.addListener(invalidatePermissions);
 chrome.permissions.onAdded.addListener(() => void badge.refreshAll().catch(() => {}));
 chrome.permissions.onRemoved.addListener(() => void badge.refreshAll().catch(() => {}));
 chrome.tabs.onActivated?.addListener(discovery.activated);
