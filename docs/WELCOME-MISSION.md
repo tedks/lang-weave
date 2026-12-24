@@ -1,6 +1,6 @@
 # First-run welcome page
 
-## 0.16.2 agreement to use Gemini
+## 0.17.0 agreement to use Gemini
 
 This section replaces the 0.12.9 decision below that a profile with no `consentShown` flag stays allowed.
 

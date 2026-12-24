@@ -134,7 +134,7 @@ async function boot(data, { origins = ['https://reading.example/*'], tabs = [], 
       },
       async remove(keys) { for (const key of [keys].flat()) delete data[key]; },
     }, onChanged: changed },
-    runtime: { id: ID, getURL: (path) => BASE + path, getManifest: () => ({ version: '0.16.2' }),
+    runtime: { id: ID, getURL: (path) => BASE + path, getManifest: () => ({ version: '0.17.0' }),
       onMessage: message, onInstalled: installed, onStartup: event(), onConnect: event(),
       openOptionsPage: async () => {},
       // A welcome tab's own messages. They arrive in the order sent unless a test sets worker.delivery.
@@ -166,7 +166,7 @@ async function boot(data, { origins = ['https://reading.example/*'], tabs = [], 
     alarms: { create: async () => {}, onAlarm: event() },
   };
   globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith(BASE)) return { ok: true, json: async () => ({ version: '0.16.2' }) };
+    if (String(url).startsWith(BASE)) return { ok: true, json: async () => ({ version: '0.17.0' }) };
     const { text } = JSON.parse(init.body).contents[0].parts[0];
     sent.push({ url: String(url), text });
     if (heldReply) {
@@ -334,7 +334,7 @@ describe('recording an answer', () => {
       [CONSENT_KEY]: consentRecord(true), consentShown: true, epoch: expect.any(String) });
     expect(agreed.epoch).not.toBe(before.epoch);
     expect(await worker.stop()).toEqual({ ok: true });
-    // consentShown follows, because builds before 0.16.2 read only that: a rollback must honour the stop.
+    // consentShown follows, because builds before 0.17.0 read only that: a rollback must honour the stop.
     expect(worker.data).toEqual({ ...agreed, [CONSENT_KEY]: consentRecord(false), consentShown: false,
       epoch: expect.any(String) });
     expect(worker.data.epoch).not.toBe(agreed.epoch);
@@ -357,7 +357,7 @@ describe('recording an answer', () => {
   test('stays out of a learning backup and never blocks an import', () => {
     const { source } = baseline();
     for (const answer of [true, false]) {
-      const json = createBackup({ ...source, [CONSENT_KEY]: consentRecord(answer), consentShown: answer }, '0.16.2');
+      const json = createBackup({ ...source, [CONSENT_KEY]: consentRecord(answer), consentShown: answer }, '0.17.0');
       expect(json).not.toContain(CONSENT_KEY);
       const target = { settings: { enabled: true, newSitesEnabled: false }, [CONSENT_KEY]: consentRecord(answer), consentShown: answer };
       expect(targetFresh(target)).toBe(true);
@@ -1221,7 +1221,7 @@ describe('the popup, badge and Settings', () => {
       window.setInterval = () => 1;
       const agreed = consent === 'agreed';
       globalThis.chrome = {
-        runtime: { id: ID, getManifest: () => ({ version: '0.16.2' }), sendMessage: async ({ type }) => {
+        runtime: { id: ID, getManifest: () => ({ version: '0.17.0' }), sendMessage: async ({ type }) => {
           if (type !== 'status') throw new Error('Progress is not part of this test');
           return { config: { consent, settings: cleanSettings({ newSitesEnabled: true }), language: 'es', hasKey: true, origins: [] },
             update: '', languages: [{ code: 'es', name: 'Spanish' }], words: 48, review: { due: 0, new: 48 },

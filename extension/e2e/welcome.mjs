@@ -565,7 +565,7 @@ try {
   await reopened.getByRole('button', { name: /^Agree and use only sites I turn on/ }).click();
   await reopened.getByRole('status').getByText(/^You agreed\. Lang Weave reads only the sites you turn on/).waitFor();
   const after = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent']));
-  assert.equal(after.consentShown, true); // builds before 0.16.2 read only this
+  assert.equal(after.consentShown, true); // builds before 0.17.0 read only this
   assert.deepEqual(after.geminiConsent, { disclosure: 1, agreed: true });
   assert.equal(after.settings.newSitesEnabled, false);
   assert.equal(after.settings.gradual, true); // the site choice merges; it never resets the learning default

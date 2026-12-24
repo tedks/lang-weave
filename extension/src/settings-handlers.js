@@ -190,7 +190,7 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       if (stale) return;
       // A settings round trip must not revive a result from its earlier revision.
       const patch = { settings: next };
-      // Builds before 0.16.2 read only consentShown. Keeping it in step lets a rollback honour a stop.
+      // Builds before 0.17.0 read only consentShown. Keeping it in step lets a rollback honour a stop.
       if (consent) Object.assign(patch, { [CONSENT_KEY]: consent, consentShown: consent.agreed });
       // An old profile may still hold its key inside settings. Keep it until the
       // explicit removal path, even when this browser cannot isolate storage.

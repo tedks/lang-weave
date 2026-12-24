@@ -11,7 +11,7 @@ These images come from `extension/e2e/store-shots.mjs`. It loads the packaged St
 | `05-progress.png` | 1280×800 | **Progress.** “See what you have introduced, seen and recalled. All of it stays in your browser.” |
 | `small-promo.png` | 440×280 | Lang Weave · Learn Spanish while you read. |
 
-`01-welcome.png` and its caption predate the 0.16.2 welcome page. Render it again, and revise the caption, before any listing use. The other captions match the draft on `listing-docs`. The review image shows “but,” which was swapped in the sample article. This fixture starts the review session with the page’s **Add 5 new words** control; the current gradual-learning flow can also introduce words from reading, as `extension/e2e/gradual.mjs` verifies. Reading encounters in this fixture contribute to the Progress page.
+`01-welcome.png` and its caption predate the 0.17.0 welcome page. Render it again, and revise the caption, before any listing use. The other captions match the draft on `listing-docs`. The review image shows “but,” which was swapped in the sample article. This fixture starts the review session with the page’s **Add 5 new words** control; the current gradual-learning flow can also introduce words from reading, as `extension/e2e/gradual.mjs` verifies. Reading encounters in this fixture contribute to the Progress page.
 
 From the repository root, install the locked development dependencies once, then regenerate and check the images:
 

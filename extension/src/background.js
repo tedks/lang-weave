@@ -76,7 +76,7 @@ const ready = (async () => {
   if (!worker.keyIsolationUnavailable && settings?.apiKey)
     await store.set({ apiKey: settings.apiKey }); // 0.1 kept a pasted key in settings
   // A stored settings object identifies an existing profile. Neither kind may reach Gemini until its reader
-  // answers (consent.js). consentShown is read by builds before 0.16.2, so a new profile that rolls back still asks.
+  // answers (consent.js). consentShown is read by builds before 0.17.0, so a new profile that rolls back still asks.
   // The same first write gives empty storage its install defaults (gradual learning on), so
   // no later write can race a choice; any other profile is only cleaned, never opted in.
   if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey)) await store.set({
