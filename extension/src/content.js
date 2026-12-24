@@ -793,8 +793,7 @@ function discoveryAlive(msg) {
   if (!msg.initial) return discovery?.token === msg.token && discoverySource(discovery.el, msg);
   for (const el of tracked) {
     if (!discoverySource(el, msg)) continue;
-    discovery = { el, token: msg.token };
-    setTimeout(() => { if (discovery?.token === msg.token) discovery = null; }, 25000);
+    discovery = { el, token: msg.token, key: msg.key, source: msg.source, expiresAt: msg.expiresAt };
     return true;
   }
   return false;
@@ -1006,6 +1005,8 @@ let page = location.href;
 let day = localDay();
 const navTimer = setInterval(() => {
   if (!alive()) { orphan(); return; }
+  // CSS, lang and other attribute changes can hide a word without a text mutation.
+  if (discovery && (Date.now() >= discovery.expiresAt || !discoverySource(discovery.el, discovery))) dismissDiscovery();
   const today = localDay();
   const sensitive = isZeroFrench(document.title);
   if (page !== location.href || titleSensitive !== sensitive || config?.settings.gradual && day !== today) {

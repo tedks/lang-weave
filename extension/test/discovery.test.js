@@ -12,7 +12,7 @@ const valid = { id: 'p1', source: 'thimble', target: 'dedal', sense: raw.g, cont
 test('only one short grounded lexical suggestion, with exact passage and context', () => {
   expect(validateDiscovery(raw, batch, 1)).toEqual(valid);
   for (const patch of [{ id: 'p2' }, { o: 'him' }, { o: 'Needle' }, { o: 'the' }, { f: 'thimble' },
-    { f: 'el dedal' }, { f: 'dedal\u202e' }, { f: 'dedal.' }, { f: 'constructor' }, { g: 'sewing' },
+    { f: 'el dedal' }, { f: 'dedal\u202e' }, { f: 'dedal.' }, { f: 'constructor' }, { g: 'sewing' }, { g: raw.ctx },
     { g: ['finger', 'guard'] }, { g: 'a '.repeat(50) }, { g: 'go to http://example.com' },
     { g: 'a <button>' }, { g: 'hospital equipment' }, { ctx: 'a thimble behind' }, { ctx: 'a thimble be' },
     { ctx: 'the blue ribbon' }, { ctx: 'thimble' }, { ctx: 'put a thimble beside the' }, { url: 'extra' }])

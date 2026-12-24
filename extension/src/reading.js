@@ -85,6 +85,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
     const stillSafe = async () => {
       const latest = await context();
       if (!sameReadingPool(latest) || !activeOn(latest, sender.url) ||
+          (ctx.settings.pageDiscovery && !latest.settings.pageDiscovery) ||
           !(await safePageTitle(msg, sender)) ||
           (ctx.settings.gradual && !(await liveGradualDocument(sender)))) return false;
       // A stop, a permission event or a gradual settings change can occur during either tab lookup.

@@ -94,6 +94,17 @@ test('options works without a tab; settings, exception reset and key removal rou
     $('jumpToKey').click();
     expect(window.document.activeElement).toBe($('apiKey'));
     expect($('accessNote').textContent).toContain('Lang Weave popup');
+    expect($('pageDiscovery').checked).toBe(false);
+    expect($('pageDiscovery').disabled).toBe(true);
+    $('gradual').click();
+    await waitFor(() => !$('pageDiscovery').disabled);
+    const epoch = data.epoch;
+    $('pageDiscovery').click();
+    await waitFor(() => data.settings.pageDiscovery === true);
+    expect(data.epoch).toBe(epoch);
+    $('pageDiscovery').click();
+    await waitFor(() => !Object.hasOwn(data.settings, 'pageDiscovery'));
+    expect(data.epoch).toBe(epoch);
     // A superseded request can reject after the latest refresh has already recovered.
     let rejectStatus;
     delayedStatus = new Promise((_, reject) => { rejectStatus = reject; });

@@ -24,7 +24,7 @@ export function validateDiscovery(raw, batch, level) {
   if (!text || !/^[a-z]{3,32}$/.test(o) || !/^[a-záéíóúüñ]{2,32}$/.test(f) ||
       !/^[a-zA-Z]+(?: [a-zA-Z]+){1,7}$/.test(g) || !/^[a-zA-Z]+(?: [a-zA-Z]+){1,3}$/.test(ctx) ||
       !ctx.split(' ').includes(o) || normalizeFr(f) === o || o in Object.prototype || f in Object.prototype ||
-      isZeroFrench(text) || isZeroFrench(g)) return null;
+      text.toLowerCase().includes(g.toLowerCase()) || isZeroFrench(text) || isZeroFrench(g)) return null;
   const at = locate({ text }, o);
   const evidence = locate({ text }, ctx);
   if (!at || !evidence || at.start < evidence.start || at.end > evidence.end ||

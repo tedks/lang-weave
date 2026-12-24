@@ -62,6 +62,7 @@ export function createDiscovery({ store, worker, locked, context, adaptiveReview
     const { id, source } = draft.word;
     const response = await chrome.tabs.sendMessage(draft.tabId, {
       type: 'discoveryAlive', token: draft.token, key: id, source, url: draft.url, initial: !draft.ready,
+      expiresAt: draft.created + LIFETIME,
     }, { documentId: draft.documentId, frameId: 0 });
     if (response?.ok !== true) return null;
     const tab = await chrome.tabs.get(draft.tabId);
@@ -108,7 +109,7 @@ export function createDiscovery({ store, worker, locked, context, adaptiveReview
       const { source, target, sense, context: evidence } = draft.word;
       if (!keep) {
         if (!draft.ready) { draft.ready = true; refresh(tabId); }
-        return { offer: { token: draft.token, source, target, sense, context: evidence } };
+        return { offer: { token: draft.token, source, target, sense, context: evidence, expiresAt: draft.created + LIFETIME } };
       }
       const { ctx, own } = live;
       const now = Date.now();

@@ -79,6 +79,12 @@ async function refreshDiscovery(config, access) {
   $('discoveryContext').textContent = `“…${offer.context}…”`;
   $('keepDiscovery').disabled = false;
   $('discoverySuggestion').hidden = false;
+  window.setTimeout(() => {
+    if (discoveryToken !== offer.token) return;
+    discoveryToken = null;
+    $('discoverySuggestion').hidden = true;
+    $('discoveryStatus').textContent = t('discovery_stale');
+  }, Math.max(0, offer.expiresAt - Date.now()));
 }
 
 $('pageDiscovery').addEventListener('change', (e) => run(async () => {

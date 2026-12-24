@@ -218,3 +218,31 @@ test('in-flight withdrawal and active-tab round trips cannot revive a suggestion
     expect(data.modelCalls.count).toBe(2);
     expect(data.personalVocabularyV1).toBeUndefined();
   }));
+
+test('badge respects higher priority status and clears on expiry without charging a word', () =>
+  fixture(async ({ read, toggle, get, keep, data, badges, fire }) => {
+    const original = globalThis.setTimeout;
+    let expire;
+    globalThis.setTimeout = (fn, delay, ...args) => {
+      if (delay !== 25000) return original(fn, delay, ...args);
+      expire = fn;
+      return 0;
+    };
+    try {
+      await toggle(true);
+      await read();
+      const offer = await get();
+      await until(() => badges[7]?.text === '+');
+      data.modelStatus = { category: 'request_failed', at: Date.now() };
+      await fire('storage', { modelStatus: {} }, 'local');
+      await until(() => badges[7]?.text === '–');
+      data.modelStatus = null;
+      await fire('storage', { modelStatus: {} }, 'local');
+      await until(() => badges[7]?.text === '+');
+      expire();
+      await until(() => badges[7]?.text === '');
+      expect(await get()).toBeNull();
+      expect(await keep(offer.token)).toEqual({ ok: false });
+      expect(data.personalVocabularyV1).toBeUndefined();
+    } finally { globalThis.setTimeout = original; }
+  }));
