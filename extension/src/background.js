@@ -66,7 +66,7 @@ const ready = (async () => {
       worker.keyIsolationUnavailable = false;
     } catch { /* A rejected isolation request is as unsafe as a missing API. */ }
   }
-  const { settings, [CONSENT_KEY]: answer } = await store.get(['settings', CONSENT_KEY]);
+  const { settings, consentShown, [CONSENT_KEY]: answer } = await store.get(['settings', 'consentShown', CONSENT_KEY]);
   // Install defaults need storage that nothing has written yet: an absent settings object beside a key or
   // progress is not a new install. Read everything only in that rare case, never on an ordinary wake.
   // Any early write (a permission event's epoch) can only make this false: a missed default, never an opt-in.
@@ -79,6 +79,9 @@ const ready = (async () => {
   // path before the welcome question, even for missing flags or an obsolete disclosure.
   // Only a reader action can set the flag true. Leave unsupported settings untouched.
   const startup = consentState(answer) === 'agreed' ? {} : { consentShown: false };
+  // Older readers check the flag after their cache lookup. Invalidate those hits once,
+  // in the same write, without disturbing learning history or rotating on every wake.
+  if (startup.consentShown === false && !fresh && consentShown !== false) startup.epoch = crypto.randomUUID();
   if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey))
     startup.settings = cleanSettings(fresh ? FRESH_INSTALL_SETTINGS : settings);
   if (Object.keys(startup).length) await store.set(startup);
