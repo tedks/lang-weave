@@ -104,6 +104,7 @@ async function boot(data, { origins = ['https://reading.example/*'], tabs = [], 
   globalThis.chrome = {
     storage: { local: {
       async setAccessLevel() {},
+      async getBytesInUse(key) { return Object.hasOwn(data, key) ? 1 : 0; }
       async get(keys) {
         const names = keys == null ? Object.keys(data) : [keys].flat();
         if (heldRead && names.includes(heldRead.key)) {
@@ -248,7 +249,7 @@ describe('a profile from an earlier build', () => {
         expect(worker.data.modelCalls).toBeUndefined(); // not even counted
       };
       await sendsNothing();
-      expect(worker.data.consentShown).toBe(flag.consentShown); // startup leaves the old flag alone
+      expect(worker.data.consentShown).toBe(false); // rollback must stay paused
       // Chrome access to every site, a site turned on, a new key and the old flag are still not an answer.
       await worker.grant(['http://*/*', 'https://*/*']);
       for (const sender of [popup, options, welcome]) {
@@ -257,7 +258,7 @@ describe('a profile from an earlier build', () => {
           consentShown: true, [CONSENT_KEY]: consentRecord(true), consent: consentRecord(true) }, sender)).toEqual({ ok: true });
       }
       expect(worker.data[CONSENT_KEY]).toBeUndefined();
-      expect(worker.data.consentShown).toBe(flag.consentShown);
+      expect(worker.data.consentShown).toBe(false);
       await sendsNothing();
 
       expect(await worker.agree()).toEqual({ ok: true });

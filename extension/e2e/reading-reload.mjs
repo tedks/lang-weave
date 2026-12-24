@@ -36,6 +36,8 @@ try {
   const outgoing = await manifest(managed);
   const candidate = await manifest(LANG_WEAVE_WELCOME_EXTENSION);
   assert.equal(outgoing.version, baseline);
+  const unanswered = process.env.LANG_WEAVE_UNANSWERED_ROLLBACK === '1';
+  if (unanswered) assert.equal(baseline, '0.16.1');
   const candidateParts = candidate.version.split('.').map(Number);
   const nextVersion = [...candidateParts.slice(0, -1), candidateParts.at(-1) + 1].join('.');
   const next = join(scratch, 'next');
@@ -205,6 +207,9 @@ try {
     await sleep(800);
     await until(documentWorld, (world) => world.live, 'local capture before renewed agreement');
     assert.deepEqual(await worker.evaluate(() => globalThis.readingFixture), []);
+    assert.deepEqual(await worker.evaluate(() => chrome.storage.local.get(['consentShown', 'geminiConsent'])),
+      { consentShown: false }, 'older versions must stay paused even before a new answer');
+    if (unanswered) { await asked.close(); return; }
     await asked.bringToFront();
     await asked.locator('#allSites').click();
     await asked.locator('#choiceStatus').getByText(/^You agreed\. Lang Weave reads the sites you allow in Chrome/).waitFor();
@@ -213,17 +218,19 @@ try {
   });
   if (baseline === '0.16.1') {
     assert.equal(await page.evaluate(() => outgoingWord.isConnected), false);
-    await flip(word);
-    assert.equal(await word.count(), 1);
-    console.log(`PASS: ${baseline} → ${candidate.version}. Same document, form, grants, review and placement. Renewed consent restored reading.`);
-    // A downgrade can still see the reader's key and host grants. The old
-    // boolean must mirror a refusal even though the old reader knows no disclosure version.
-    const choice = await browser.newPage();
-    await choice.goto(extensionPage('welcome'));
-    await choice.locator('#localOnly').click();
-    await until(() => worker.evaluate(async () => chrome.storage.local.get(['consentShown', 'geminiConsent'])),
-      (state) => state.consentShown === false && state.geminiConsent?.agreed === false, 'a durable refusal');
-    await choice.close();
+    if (!unanswered) {
+      await flip(word);
+      assert.equal(await word.count(), 1);
+      console.log(`PASS: ${baseline} → ${candidate.version}. Same document, form, grants, review and placement. Renewed consent restored reading.`);
+      // A downgrade can still see the reader's key and host grants. The old
+      // boolean must mirror a refusal even though the old reader knows no disclosure version.
+      const choice = await browser.newPage();
+      await choice.goto(extensionPage('welcome'));
+      await choice.locator('#localOnly').click();
+      await until(() => worker.evaluate(async () => chrome.storage.local.get(['consentShown', 'geminiConsent'])),
+        (state) => state.consentShown === false && state.geminiConsent?.agreed === false, 'a durable refusal');
+      await choice.close();
+    }
     await word.waitFor({ state: 'detached' });
     await worker.evaluate(() => chrome.alarms.create('updates', { delayInMinutes: 0.5, periodInMinutes: 30 }));
     await rename(managed, join(scratch, 'candidate'));
@@ -240,7 +247,7 @@ try {
     await sleep(1500);
     assert.equal(await story.textContent(), sentence);
     assert.deepEqual(await worker.evaluate(() => globalThis.readingFixture), []);
-    console.log(`PASS: ${candidate.version} → ${baseline}. Refusal survived rollback and reload with grants, placement and review intact.`);
+    console.log(`PASS: ${candidate.version} → ${baseline}. ${unanswered ? 'Pending choice' : 'Refusal'} survived rollback and reload with grants, placement and review intact.`);
   } else {
     assert.equal(await page.evaluate(() => outgoingWord === document.querySelector('#story .fw-word')), true);
     await page.evaluate((text) => {

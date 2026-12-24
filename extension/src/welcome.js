@@ -41,11 +41,16 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
   const showAnswer = async (news = '') => {
     const read = ++reads;
     let stored = null;
-    try { stored = await chrome.storage.local.get([CONSENT_KEY, 'consentShown', 'settings']); }
+    let returning = false;
+    try {
+      stored = await chrome.storage.local.get([CONSENT_KEY, 'settings']);
+      // The legacy flag now protects rollback. Detect returning key holders without reading the key.
+      if (consentState(stored[CONSENT_KEY]) === 'undecided')
+        returning = await chrome.storage.local.getBytesInUse('apiKey') > 0;
+    }
     catch { /* report the press alone */ }
     if (read !== reads) return; // a newer answer is being shown
-    // Only a new profile starts with consentShown off. Anyone else was reading under an earlier explanation.
-    again.hidden = !stored || consentState(stored[CONSENT_KEY]) !== 'undecided' || stored.consentShown === false;
+    again.hidden = !returning;
     const text = [news, stored ? answerText(stored) : ''].filter(Boolean).join(' ');
     if (status.textContent !== text) status.textContent = text;
   };

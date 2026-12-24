@@ -179,6 +179,8 @@ case. After upgrading in place and renewing permission to use Gemini, choose
 local-only mode and roll back to the original bytes. The test checks the
 unsaved form, grants, placement, review and refusal, then reloads the
 synthetic page with the fake key still present and expects no model requests.
+Repeat with `--test_env=LANG_WEAVE_UNANSWERED_ROLLBACK=1` to return to
+0.16.1 without answering. The compatibility flag must already be false.
 
 The `//:legacy_gloss_upgrade_test` gate exercises Chrome's native unpacked
 load and reload in one disposable profile and extension path. Pass the same

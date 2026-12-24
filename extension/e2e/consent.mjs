@@ -80,7 +80,7 @@ try {
   const grants = await worker.evaluate(() => chrome.permissions.getAll());
   const kept = ['settings', 'apiKey', 'recallReview'];
   const before = await stored(kept);
-  assert.deepEqual(await stored(['consentShown', 'geminiConsent']), { consentShown: true });
+  assert.deepEqual(await stored(['consentShown', 'geminiConsent']), { consentShown: false });
 
   const opened = await browser.newPage();
   await opened.goto(`${site}/opened-later`);

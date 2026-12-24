@@ -66,7 +66,7 @@ const ready = (async () => {
       worker.keyIsolationUnavailable = false;
     } catch { /* A rejected isolation request is as unsafe as a missing API. */ }
   }
-  const { settings } = await store.get('settings');
+  const { settings, [CONSENT_KEY]: answer } = await store.get(['settings', CONSENT_KEY]);
   // Install defaults need storage that nothing has written yet: an absent settings object beside a key or
   // progress is not a new install. Read everything only in that rare case, never on an ordinary wake.
   // Any early write (a permission event's epoch) can only make this false: a missed default, never an opt-in.
@@ -75,13 +75,13 @@ const ready = (async () => {
   catch { worker.startupUnsupportedSettings = true; }
   if (!worker.keyIsolationUnavailable && settings?.apiKey)
     await store.set({ apiKey: settings.apiKey }); // 0.1 kept a pasted key in settings
-  // A stored settings object identifies an existing profile. Neither kind may reach Gemini until its reader
-  // answers (consent.js). consentShown is read by builds before 0.17.0, so a new profile that rolls back still asks.
-  // The same first write gives empty storage its install defaults (gradual learning on), so
-  // no later write can race a choice; any other profile is only cleaned, never opted in.
-  if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey)) await store.set({
-    settings: cleanSettings(fresh ? FRESH_INSTALL_SETTINGS : settings), ...(settings === undefined ? { consentShown: false } : {}),
-  });
+  // 0.12.9–0.16.1 allow requests unless consentShown is explicitly false. Close that
+  // path before the welcome question, even for missing flags or an obsolete disclosure.
+  // Only a reader action can set the flag true. Leave unsupported settings untouched.
+  const startup = consentState(answer) === 'agreed' ? {} : { consentShown: false };
+  if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey))
+    startup.settings = cleanSettings(fresh ? FRESH_INSTALL_SETTINGS : settings);
+  if (Object.keys(startup).length) await store.set(startup);
   const { keyEpoch } = await store.get('keyEpoch');
   if (typeof keyEpoch !== 'string' || !keyEpoch) await store.set({ keyEpoch: crypto.randomUUID() });
   await recoverLearningImport();

@@ -9,6 +9,7 @@ This section replaces the 0.12.9 decision below that a profile with no `consentS
 **Decisions.**
 
 - A versioned record, `geminiConsent`, replaces the boolean. Every profile from an earlier build is asked again, because 0.12.9 to 0.16.1 never named the word list or the learning signals. A Chrome grant, a key or the old flag does not answer for anyone.
+- On startup, a missing or outdated agreement sets the old consentShown flag to false. A rollback to 0.16.1 then stays paused even before an answer.
 - A refusal is an answer. It gets a muted badge and its own popup line, and later versions do not ask again.
 - The last answer to reach the worker wins, across tabs. No clock decides it, because a clock can be set back. Agreeing to all sites can wait minutes on Chrome's prompt, so that press takes a ticket from the worker, and the answer counts only if it brings the current one back. Every answer replaces the ticket. A refusal never needs one, so even a late refusal stops Gemini.
 - The ticket lives only in the worker's memory, because a refusal that could not be saved does too. Chrome stops an idle worker after about 30 seconds, so a reader who leaves Chrome's prompt open for longer is asked to choose again. Chrome has granted access by then, so the second press shows no prompt.

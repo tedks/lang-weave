@@ -119,7 +119,7 @@ test('a stored settings object of any shape is never opted in, on install, updat
       await existing.load();
       if (reason) await existing.install({ reason }); else for (let i = 0; i < 50; i++) await tick();
       expect(existing.data.settings).toMatchObject({ gradual, newWordsPerDay: pace });
-      expect(existing.data.consentShown).toBeUndefined();
+      expect(existing.data.consentShown).toBe(false);
     }
   }
 }));
