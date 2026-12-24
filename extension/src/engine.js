@@ -1,5 +1,7 @@
 // One batch, one model call (fallback model once on failure), validated swaps out.
 import { buildSystemPrompt, buildUserContent, RESPONSE_SCHEMA, unknownBudget } from './prompt.js';
+import { discoverySchema, discoveryPrompt, validateDiscovery } from './discovery.js';
+import { MAX_REQUEST_CHARS } from './adaptive.js';
 import { buildRequest, callGemini, FALLBACK_MODEL } from './gemini.js';
 import { validateSwaps, capSwaps, possibleSpanishPromptWords } from './levels.js';
 
@@ -11,13 +13,21 @@ export const PRIMARY_TIMEOUT_MS = 8000;
 export const timeoutFor = (m, models, timeoutMs) =>
   models.length > 1 && m === models[0] ? Math.min(timeoutMs || 20000, PRIMARY_TIMEOUT_MS) : timeoutMs;
 
-export async function requestSwaps({ apiKey, model, level, batch, words, language, density = 'normal', unknownLimit = false, shownToday, fetchImpl, timeoutMs, cooldown = new Map(), cooldownKinds = new Map(), now = Date.now, onFailure }) {
+export async function requestSwaps({ apiKey, model, level, batch, words, language, density = 'normal', unknownLimit = false, discovery = false, shownToday, fetchImpl, timeoutMs, cooldown = new Map(), cooldownKinds = new Map(), now = Date.now, onFailure }) {
   // The worker supplies unknownLimit for every gradual request and all-active rows for ordinary reading.
   const ordinarySpanish = !unknownLimit && (language === undefined || language === 'es') &&
     words?.every((word) => word.status === 'active');
   const promptWords = ordinarySpanish ? possibleSpanishPromptWords(level, words, batch) : words;
-  const body = buildRequest({ system: buildSystemPrompt(level, promptWords, shownToday, language, density,
-    unknownLimit ? unknownBudget(batch) : null), user: buildUserContent(batch), schema: RESPONSE_SCHEMA });
+  const system = buildSystemPrompt(level, promptWords, shownToday, language, density,
+    unknownLimit ? unknownBudget(batch) : null);
+  const user = buildUserContent(batch);
+  let body = buildRequest({ system, user, schema: RESPONSE_SCHEMA });
+  // Never displace a ranked candidate or exceed the existing wire limit for an optional offer.
+  if (discovery && unknownLimit && language === 'es') {
+    const extended = buildRequest({ system: system + discoveryPrompt, user,
+      schema: { ...RESPONSE_SCHEMA, properties: { ...RESPONSE_SCHEMA.properties, discovery: discoverySchema } } });
+    if (JSON.stringify(extended).length <= MAX_REQUEST_CHARS) body = extended;
+  }
   const candidates = [model];
   if (FALLBACK_MODEL[model]) candidates.push(FALLBACK_MODEL[model]);
   const models = candidates.filter((m) => !(cooldown.get(m) > now()));
@@ -33,13 +43,17 @@ export async function requestSwaps({ apiKey, model, level, batch, words, languag
   }
   for (const m of models) {
     try {
-      const byId = await callGemini({ fetchImpl, apiKey, model: m, body, timeoutMs: timeoutFor(m, models, timeoutMs) });
+      let proposal;
+      const onDiscovery = body.generationConfig.responseSchema.properties.discovery
+        ? (raw) => { proposal = raw; } : undefined;
+      const byId = await callGemini({ fetchImpl, apiKey, model: m, body, onDiscovery, timeoutMs: timeoutFor(m, models, timeoutMs) });
       const results = {};
       for (const { id, text } of batch) {
         if (!byId.has(id)) throw new Error('Incomplete model response');
         results[id] = capSwaps(level, validateSwaps(level, byId.get(id), words, language, { text }), text, words, density);
       }
-      return { results, model: m, errors };
+      const offer = proposal && byId.size === batch.length && validateDiscovery(proposal, batch, level);
+      return { results, model: m, errors, ...(offer ? { discovery: offer } : {}) };
     } catch (e) {
       if (e?.stale) throw e;
       if (e?.category === 'storage_failed') throw e; // no fallback after failed local call accounting

@@ -1,6 +1,6 @@
 // Content script: watch readable text (tweets on X, prose elsewhere), ask the background for swaps, paint them,
 // handle the delayed gloss, click/Enter flip and seen/peek/flip events. Every async reply belongs to one config generation.
-import { flatten, applySwaps, revert, toggle, isSwap, isPractice, isPracticeCue, swapWord,
+import { flatten, locate, toNode, applySwaps, revert, toggle, isSwap, isPractice, isPracticeCue, swapWord,
   finishPractice, setPracticeCue, introductionTicket, replaceIntroductionTicket, dropIntroduction,
   finishIntroduction, pruneDescriptions, restoreDescriptions, revealGuessMeaning, isGuessPending, hasUnownedSwaps,
   decorateSwap, isIntactSwap, retireSwaps, SWAP_CLASS } from './text.js';
@@ -11,7 +11,7 @@ import { isZeroFrench } from './levels.js';
 import { localDay } from './events.js';
 import { languageName } from './language-name.js';
 import { t } from './i18n.js';
-import { capturePageAllowed, verifyCaptureSelection } from './personal-capture.js';
+import { capturePageAllowed, verifyCaptureSelection, forbiddenAncestor, HIGH_STAKES } from './personal-capture.js';
 import { panelStyle } from './panel-style.js';
 
 let config = null;
@@ -775,6 +775,37 @@ function collectIntroductions(root, tickets) {
   remember(root);
   for (const span of root.querySelectorAll(`span.${SWAP_CLASS}`)) remember(span);
 }
+// Only the worker can request a live source check. Never render the candidate
+// into page DOM. Bind its token to the original element, even across SPA redraws.
+let discovery = null;
+function discoverySource(el, msg) {
+  if (keys.get(el) !== msg.key || !readable(el, location.href)) return false;
+  const flat = flatten(el);
+  if (msg.key !== `${config.revision}:${hashKey(flat.text)}` || HIGH_STAKES.test(flat.text)) return false;
+  const at = locate(flat, msg.source);
+  const place = at && toNode(flat, at, msg.source);
+  return !!place && !forbiddenAncestor(place.node);
+}
+function discoveryAlive(msg) {
+  if (!on() || !config.settings.gradual || location.href !== msg.url || document.visibilityState !== 'visible' ||
+      !capturePageAllowed({ url: location.href, title: document.title, settings: config.settings, origins: config.origins }))
+    return false;
+  if (!msg.initial) return discovery?.token === msg.token && discoverySource(discovery.el, msg);
+  for (const el of tracked) {
+    if (!discoverySource(el, msg)) continue;
+    discovery = { el, token: msg.token };
+    setTimeout(() => { if (discovery?.token === msg.token) discovery = null; }, 25000);
+    return true;
+  }
+  return false;
+}
+function dismissDiscovery() {
+  if (!discovery) return;
+  const { token } = discovery;
+  discovery = null;
+  void send({ type: 'discoveryGone', token }).catch(() => {});
+}
+
 function mutations(records) {
   const sensitive = isZeroFrench(document.title);
   if (titleSensitive !== sensitive) {
@@ -795,6 +826,7 @@ function mutations(records) {
     if (el && tracked.has(el)) changed.add(el);
     else if (el) track(el);
   }
+  if (discovery && (!discovery.el.isConnected || changed.has(discovery.el))) dismissDiscovery();
   for (const el of changed) {
     if (tipTarget && el.contains(tipTarget)) hideTip();
     if (guess && el.contains(guess.span)) closeGuess();
@@ -832,6 +864,7 @@ function start() {
   track(document.documentElement);
 }
 function stop({ retiring = false } = {}) {
+  dismissDiscovery();
   // The update handshake runs under the worker's write lock. An unacknowledged
   // reservation never consumes a saved introduction and expires on its own.
   if (!retiring && config?.settings.gradual && alive()) {
@@ -921,6 +954,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply({ ambiguous: hasUnownedSwaps(document, `span.${SWAP_CLASS}[data-fw-split="1"][data-en]`) });
     return false;
   }
+  if (msg?.type === 'discoveryAlive') {
+    if (sender.id === chrome.runtime.id && sender.url === `chrome-extension://${chrome.runtime.id}/src/background.js`)
+      reply({ ok: discoveryAlive(msg) });
+    return false;
+  }
   if (msg?.type === 'personalCaptureAlive') {
     const ok = sender.id === chrome.runtime.id && capturePageAllowed({
       url: location.href, title: document.title, settings: config?.settings, origins: config?.origins,
@@ -958,7 +996,7 @@ window.addEventListener('scroll', () => {
 }, { passive: true, capture: true });
 window.addEventListener('resize', () => { hideTip(); queuePracticeCues(); }, { passive: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') hideTip();
+  if (document.visibilityState === 'hidden') { hideTip(); dismissDiscovery(); }
   if (document.visibilityState !== 'hidden' && pending.size && !timer) timer = setTimeout(flush, 0);
   seenVisible();
 });

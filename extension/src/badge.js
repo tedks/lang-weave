@@ -42,7 +42,7 @@ export function badgeAppearance(state, modelStatus, quotaState, keyEpoch, now = 
     title: clock ? t('badge_paused_until', clock) : t('badge_reading_paused') };
 }
 
-export function createBadge({ context, store, updatePending }) {
+export function createBadge({ context, store, updatePending, discovery }) {
   const generations = new Map();
   const writes = new Map();
   let nextGeneration = 0; // never reuse a token after a failed or removed refresh
@@ -67,7 +67,9 @@ export function createBadge({ context, store, updatePending }) {
         chrome.tabs.get(tabId), sharedSnapshot || snapshot(),
       ]);
       const state = updatePending() ? 'new' : readingState(config, tab.url, status);
-      const badge = badgeAppearance(state, status, data[QUOTA_STATE_KEY], data.keyEpoch);
+      const badge = state === 'working' && discovery?.visible(tab, config)
+        ? { text: '+', color: '#17664b', title: t('badge_discovery') }
+        : badgeAppearance(state, status, data[QUOTA_STATE_KEY], data.keyEpoch);
       const options = { tabId };
       const write = (writes.get(tabId) || Promise.resolve()).catch(() => {}).then(async () => {
         if (generations.get(tabId) !== generation) return;

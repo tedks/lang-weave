@@ -10,6 +10,9 @@ let status;
 let tab;
 let host = '';
 let primary = { page: 'review.html' };
+let discoveryToken;
+let keptId;
+let discoveryGeneration = 0;
 
 const send = async (msg) => {
   const res = await chrome.runtime.sendMessage(msg);
@@ -49,10 +52,59 @@ async function refresh() {
     : ['site_off', 'sensitive'].includes(state) ? t('popup_state_site_off')
     : state === 'needs_site' ? t('popup_state_needs_site')
     : statusLabel(status.modelStatus) || t('popup_state_on');
+  await refreshDiscovery(c, access);
   $('readingReload').hidden = !(access && state !== 'paused' && siteOn(s, host) &&
     await chrome.tabs.sendMessage(tab.id, { type: 'readingReloadHint' }, { frameId: 0 })
       .then((reply) => reply?.ambiguous === true, () => status.readingUpdated === true));
 }
+
+async function refreshDiscovery(config, access) {
+  const generation = ++discoveryGeneration;
+  const settings = config.settings;
+  const panel = $('discoveryPanel');
+  panel.hidden = config.language !== 'es' || !config.hasKey || config.consent !== 'agreed';
+  $('pageDiscovery').checked = settings.pageDiscovery === true;
+  $('pageDiscovery').disabled = !settings.gradual && !settings.pageDiscovery;
+  $('discoveryHint').textContent = settings.gradual ? t('discovery_hint') : t('discovery_gradual');
+  $('discoverySuggestion').hidden = true;
+  $('reviewDiscovery').hidden = true;
+  $('discoveryStatus').textContent = '';
+  discoveryToken = null;
+  if (panel.hidden || !access || !settings.enabled || !settings.gradual || !settings.pageDiscovery) return;
+  const { offer } = await send({ type: 'getDiscovery', tabId: tab.id });
+  if (!offer || generation !== discoveryGeneration) return;
+  discoveryToken = offer.token;
+  $('discoveryPair').textContent = `${offer.source} → ${offer.target}`;
+  $('discoverySense').textContent = offer.sense;
+  $('discoveryContext').textContent = `“…${offer.context}…”`;
+  $('keepDiscovery').disabled = false;
+  $('discoverySuggestion').hidden = false;
+}
+
+$('pageDiscovery').addEventListener('change', (e) => run(async () => {
+  e.target.disabled = true;
+  try { await send({ type: 'save', settings: { pageDiscovery: e.target.checked } }); }
+  finally { await refresh(); }
+}));
+$('keepDiscovery').addEventListener('click', () => run(async () => {
+  if (!discoveryToken) return;
+  $('keepDiscovery').disabled = true;
+  let result;
+  try { result = await send({ type: 'keepDiscovery', tabId: tab.id, token: discoveryToken }); }
+  finally { $('keepDiscovery').disabled = false; }
+  discoveryToken = null;
+  $('discoverySuggestion').hidden = true;
+  $('discoveryStatus').textContent = result.ok ? t('discovery_saved') : t('discovery_stale');
+  if (result.ok) {
+    keptId = result.id;
+    $('reviewDiscovery').hidden = false;
+    $('reviewDiscovery').focus();
+  }
+}));
+$('reviewDiscovery').addEventListener('click', () => run(async () => {
+  const { id: windowId } = await chrome.windows.getCurrent();
+  await send({ type: 'openReview', windowId, discoveryId: keptId });
+}));
 
 async function run(fn) {
   $('notice').textContent = '';

@@ -204,7 +204,7 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       }
       // Target recall affects only review scheduling, and guess first only how a hover answers, so
       // changing either alone keeps the reading epoch and its cached results.
-      const reading = ({ desiredRetention, guessFirst, ...rest }) => JSON.stringify(rest);
+      const reading = ({ desiredRetention, guessFirst, pageDiscovery, ...rest }) => JSON.stringify(rest);
       const before = cleanSettings(saved.settings);
       const keyChanged = forceKeyRotation || (Object.hasOwn(patch, 'apiKey') && patch.apiKey !== saved.apiKey);
       // An answer always starts a new epoch, so stopping and agreeing again cannot revive an earlier result.

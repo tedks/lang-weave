@@ -21,7 +21,7 @@ export function buildRequest({ system, user, schema, thinkingLevel = THINKING_LE
 }
 
 // Returns Map<id, swaps[]> from the model's JSON. Throws on HTTP error, timeout, or unparseable output.
-export async function callGemini({ fetchImpl = globalThis.fetch, apiKey, model, body, timeoutMs = 20000 }) {
+export async function callGemini({ fetchImpl = globalThis.fetch, apiKey, model, body, onDiscovery, timeoutMs = 20000 }) {
   const res = await fetchImpl(`${API_BASE}${model}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -44,14 +44,18 @@ export async function callGemini({ fetchImpl = globalThis.fetch, apiKey, model, 
   }
   const data = await res.json();
   const text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-  return parseSwapsResponse(text);
+  return parseSwapsResponse(text, onDiscovery);
 }
 
-export function parseSwapsResponse(text) {
+export function parseSwapsResponse(text, onDiscovery) {
   const data = JSON.parse(text);
   const out = new Map();
   for (const t of data?.passages || data?.tweets || []) {
     if (t && typeof t.id === 'string') out.set(t.id, Array.isArray(t.swaps) ? t.swaps : []);
   }
+  // An ambiguous envelope can still supply legacy swaps, never a discovery.
+  if (onDiscovery && data?.discovery && Object.keys(data).length === 2 && Array.isArray(data.passages) &&
+      data.passages.length === out.size && data.passages.every((p) => Array.isArray(p?.swaps)))
+    onDiscovery(data.discovery);
   return out;
 }

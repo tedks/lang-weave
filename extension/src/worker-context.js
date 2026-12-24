@@ -19,7 +19,8 @@ export const activeOn = (ctx, url) => ctx.hasKey && !ctx.paused && siteEnabled(c
 const pageSettings = ({ desiredRetention, ...settings }) => settings;
 // Guess first changes only how a hover answers, not which words are swapped: pages receive it, but
 // it stays out of the reading revision, so turning it on or off costs no cache or model call.
-const readingSettings = ({ guessFirst, ...settings }) => pageSettings(settings);
+// Discovery also leaves the existing swap cache intact. A toggle must not resubmit open pages.
+const readingSettings = ({ guessFirst, pageDiscovery, ...settings }) => pageSettings(settings);
 export const publicContext = ({ words, allWords, legacyWords, legacyAllWords, personal, captureEpoch,
   activePersonal, personalAuto, retainedWordsKey, settings, ...safe }) => ({ ...safe, settings: pageSettings(settings) });
 export const personalScope = (language) => scopedStorage(chromeStorage, `personal:${language}`);

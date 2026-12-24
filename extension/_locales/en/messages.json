@@ -179,6 +179,46 @@
     "message": "New Lang Weave version available; reload the extension",
     "description": "Badge tooltip when an update is waiting. Toolbar badge tooltip; fixed copy."
   },
+  "badge_discovery": {
+    "message": "New Spanish word from this page. Open Lang Weave to review it.",
+    "description": "Toolbar title while a page suggestion is available."
+  },
+  "discovery_label": {
+    "message": "Suggest new Spanish words",
+    "description": "Opt-in for one suggestion from current reading."
+  },
+  "discovery_hint": {
+    "message": "Look for + on the toolbar while reading. Gemini can suggest a word in a normal request. Keep uses one daily slot.",
+    "description": "Toolbar guide to page suggestions."
+  },
+  "discovery_gradual": {
+    "message": "Turn on Gradual learning in Settings to get suggestions.",
+    "description": "Explains why the popup checkbox is unavailable."
+  },
+  "discovery_options": {
+    "message": "With Spanish gradual learning, Gemini can suggest one new word from text already sent for weaving. Look for + on the toolbar and open Lang Weave on that page. Keep saves the word and meaning to My words for review and later reading. It uses one daily slot.",
+    "description": "Settings guide to opting in, keeping and reviewing a page word."
+  },
+  "discovery_check": {
+    "message": "Check Gemini’s meaning before saving.",
+    "description": "Reminder to verify an untrusted suggestion."
+  },
+  "discovery_keep": {
+    "message": "Keep",
+    "description": "Confirm and add one new word to personal vocabulary and review."
+  },
+  "discovery_saved": {
+    "message": "Saved to My words for review and later reading.",
+    "description": "Confirmation of a saved suggestion."
+  },
+  "discovery_review": {
+    "message": "Review this word",
+    "description": "Open review with the saved word first."
+  },
+  "discovery_stale": {
+    "message": "Suggestion expired or no longer available.",
+    "description": "A suggestion could not be confirmed."
+  },
   "badge_working": {
     "message": "Lang Weave is on here",
     "description": "Badge tooltip when the extension is active on this page. Toolbar badge tooltip; fixed copy."

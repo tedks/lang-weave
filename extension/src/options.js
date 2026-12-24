@@ -71,6 +71,9 @@ async function renderSettings(generation) {
   $('density').value = s.density;
   $('inlineRecall').checked = s.inlineRecall;
   $('inlineRecall').disabled = !s.gradual;
+  $('discoveryOptions').hidden = c.language !== 'es';
+  $('pageDiscovery').checked = s.pageDiscovery === true;
+  $('pageDiscovery').disabled = !s.gradual && !s.pageDiscovery;
   $('guessFirst').checked = s.guessFirst === true;
   $('guessFirst').disabled = !s.gradual;
   $('language').replaceChildren();
@@ -144,6 +147,10 @@ $('gradual').addEventListener('change', (e) => run(() => save({ settings: { grad
 $('newWordsPerDay').addEventListener('change', (e) => run(() => save({ settings: { newWordsPerDay: Number(e.target.value) } })));
 $('density').addEventListener('change', (e) => run(() => save({ settings: { density: e.target.value } })));
 $('inlineRecall').addEventListener('change', (e) => run(() => save({ settings: { inlineRecall: e.target.checked } })));
+$('pageDiscovery').addEventListener('change', (e) => run(async () => {
+  try { await save({ settings: { pageDiscovery: e.target.checked } }); }
+  catch (error) { await refresh(); throw error; }
+}));
 $('guessFirst').addEventListener('change', (e) => run(() => save({ settings: { guessFirst: e.target.checked } })));
 $('language').addEventListener('change', (e) => run(() => save({ settings: { language: e.target.value } })));
 $('addLanguage').addEventListener('click', () => run(async () => {

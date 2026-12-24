@@ -19,6 +19,7 @@
   a { color: inherit; }
   .practice-links { display: flex; flex-wrap: wrap; gap: .25rem .85rem; font-weight: 600; }
   #links { display: flex; justify-content: space-between; margin-top: 12px; }
+  #discoverySuggestion { overflow-wrap: anywhere; }
   #notice:empty { display: none; }
   button { font: inherit; }
   @media (prefers-color-scheme: dark) {
@@ -44,6 +45,19 @@
     <p id="today" class="small"></p>
     <p id="week" class="small"></p>
     <button id="primary" type="button" data-i18n="popup_practice">Practice</button>
+  </section>
+  <section id="discoveryPanel" hidden>
+    <label class="row" for="pageDiscovery"><span data-i18n="discovery_label">Suggest new Spanish words</span><input type="checkbox" id="pageDiscovery" aria-describedby="discoveryHint"></label>
+    <p class="small" id="discoveryHint"></p>
+    <div id="discoverySuggestion" hidden>
+      <p><strong id="discoveryPair"></strong></p>
+      <p id="discoverySense"></p>
+      <p id="discoveryContext" class="small"></p>
+      <p class="small" data-i18n="discovery_check">Check Gemini’s meaning before saving.</p>
+      <button type="button" id="keepDiscovery" data-i18n="discovery_keep">Keep</button>
+    </div>
+    <p role="status" class="small" id="discoveryStatus"></p>
+    <button type="button" id="reviewDiscovery" hidden data-i18n="discovery_review">Review this word</button>
   </section>
   <div id="budgetRecovery" class="small" hidden role="status">
     <p id="budgetWarning"></p>

@@ -160,7 +160,7 @@ export function createProgressHandlers({ store, locked, context, reviewState }) 
   // explicit manual introduction, outside the gradual reading budget, which governs
   // automatic ones; a word not yet due becomes an early review that FSRS schedules
   // from the real elapsed time. Familiar, archived and above-level words are refused.
-  async function wordPractice(msg) {
+  async function wordPractice(msg, { discovery = false } = {}) {
     return locked(async () => {
       const ctx = await context();
       const t = await target(ctx, msg);
@@ -171,6 +171,10 @@ export function createProgressHandlers({ store, locked, context, reviewState }) 
       const now = Date.now();
       if ((t.state.cards[t.word.fr]?.claimDue || 0) > now)
         return { error: 'This word has a later verification due. Return when it is ready.' };
+      // The popup can select only a fresh, already introduced personal card.
+      if (discovery && (!t.entry || !t.state.cards[t.word.fr] || t.state.cards[t.word.fr].reviews ||
+          t.state.cards[t.word.fr].familiar || dueAt(t.state.cards[t.word.fr]) > now))
+        return { error: STALE, stale: true };
       const introduced = !t.state.cards[t.word.fr] && introduce(t.state, [t.word], now, 1) === 1;
       if (t.other.current) { t.other.current = null; await t.persistOther(); }
       // The grant names the card's current due time: any later write to the card voids it.

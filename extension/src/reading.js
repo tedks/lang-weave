@@ -46,7 +46,7 @@ export async function liveGradualDocument(sender) {
 }
 
 export function createReading({ store, cache, locked, modelCall, worker, cooldown, cooldownKinds, context,
-    adaptiveReviewState, commitAdaptive }) {
+    adaptiveReviewState, commitAdaptive, discovery }) {
   // Model status is diagnostic; failure to save it must not hide a valid reading result.
   // Use writeModelStatus directly when the caller already holds the storage lock.
   async function writeModelStatus(status, epoch) {
@@ -168,6 +168,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
       remaining(state.learning, day, ctx.settings.newWordsPerDay, now, ctx.revision),
       candidates.map(({ entryId, fr, status, reasonCode }) => [entryId, fr, status, reasonCode])])) : '';
     const cacheKey = (key) => policy ? `${key}:gradual:${policy}` : key;
+    const discoveryStart = discovery?.begin(ctx, sender, state, day, now);
     const cached = await cache.getMany(items.map((i) => cacheKey(i.key)));
     if (!(await safePageTitle(msg, sender))) return { results: {}, stale: true };
     const results = Object.fromEntries(items.filter((i) => cacheKey(i.key) in cached)
@@ -249,7 +250,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
           return response;
         };
         return requestSwaps({ apiKey, model: ctx.settings.model, level: ctx.level, language: ctx.language,
-          density: ctx.settings.density, unknownLimit: ctx.settings.gradual, words: candidates, fetchImpl, cooldownKinds,
+          density: ctx.settings.density, discovery: !!discoveryStart, unknownLimit: ctx.settings.gradual, words: candidates, fetchImpl, cooldownKinds,
           shownToday: shown || await shownToday(scopedStorage(chromeStorage, ctx.scope)), cooldown, batch: misses.map((i) => ({ id: i.key, text: i.text })),
           onFailure: async (model, category, wait, startedAt) => {
             cooldownKinds.set(model, category === 'daily_quota' ? 'daily' : category === 'overloaded' ? 'overloaded'
@@ -289,6 +290,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
       const status = { category: 'ok', model: fresh.model };
       const saveSuccess = ctx.settings.gradual ? () => writeModelStatus(status, requestEpoch) : undefined;
       const delivered = await deliver({ ...results, ...fresh.results }, fresh.results, saveSuccess);
+      if (!delivered.stale && fresh.discovery) void discovery.propose(discoveryStart, fresh.discovery).catch(() => {});
       if (ctx.settings.gradual || delivered.stale) return delivered;
       await saveModelStatus(status, requestEpoch);
       // A popup save must not commit between this last context read and title lookup.

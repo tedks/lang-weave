@@ -12,6 +12,7 @@ import { createCommands } from './commands.js';
 import { createContext, publicContext } from './worker-context.js';
 import { createReviewState } from './review-state.js';
 import { createGradualBudgets } from './gradual-budgets.js';
+import { createDiscovery } from './discovery-handlers.js';
 import { createReading } from './reading.js';
 import { createReviewHandlers } from './review-handlers.js';
 import { createReviewTabs } from './review-tabs.js';
@@ -96,8 +97,10 @@ const { context, broadcast } = createContext({ store, ready, worker });
 const { reviewState } = createReviewState({ context });
 const { introduction, recoverBudget, adaptiveReviewState, commitAdaptive } =
   createGradualBudgets({ store, locked, context, broadcast, reviewState });
+const discovery = createDiscovery({ store, locked, worker, context, adaptiveReviewState,
+  refresh: (tabId) => void badge.refresh(tabId).catch(() => {}) });
 const { swaps, record, guess } = createReading({ store, cache, locked, modelCall, worker, cooldown, cooldownKinds,
-  context, adaptiveReviewState, commitAdaptive });
+  context, adaptiveReviewState, commitAdaptive, discovery });
 const { reviewStatus, reviewIntroduce, reviewNext, reviewReveal, reviewRate, reviewKnown, learningStats } =
   createReviewHandlers({ store, locked, context, reviewState });
 const { progress, wordsList, wordPractice, wordKnown, wordReset } =
@@ -106,7 +109,7 @@ const { inlineAction } = createInlineRecall({ store, locked, context, reviewStat
 let refreshBadges = () => {};
 const { checkUpdate, arm, updatePending } = createUpdate({ store, locked, modelCall,
   onBadgeChange: () => refreshBadges() });
-const badge = createBadge({ store, context, updatePending });
+const badge = createBadge({ store, context, updatePending, discovery });
 refreshBadges = badge.refreshAll;
 const { clearCache, addLanguage, removeLanguage, save, geminiConsent, removeKey, testKey, status, placement } = createSettingsHandlers({ store, cache, locked,
   modelCall, worker, cooldown, cooldownKinds, context, broadcast, reviewState, reviewStatus, checkUpdate });
@@ -139,6 +142,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     config: async () => publicContext(await context()),
     captureReady: async () => ({ ok: true }),
     swaps: () => swaps(msg, sender),
+    discoveryGone: () => discovery.gone(msg, sender),
+    getDiscovery: () => discovery.access(msg),
+    keepDiscovery: () => discovery.access(msg),
     event: () => record(msg, sender),
     status, clearCache, removeKey, testKey,
     recoverBudget: () => recoverBudget(msg),
@@ -159,7 +165,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reviewKnown: () => reviewKnown(msg),
     learningStats: () => learningStats(),
     progress: () => progress(), wordsList: () => wordsList(),
-    openReview: () => openReview(sender.tab?.windowId ?? msg.windowId),
+    openReview: () => openReview(sender.tab?.windowId ?? msg.windowId, msg.discoveryId
+      ? () => wordPractice({ id: msg.discoveryId, scope: 'es' }, { discovery: true }) : undefined),
     wordPractice: () => openReview(sender.tab?.windowId, () => wordPractice(msg)),
     wordKnown: () => wordKnown(msg), wordReset: () => wordReset(msg),
     inlineBegin: () => inlineAction(msg, sender),
@@ -186,18 +193,27 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
+chrome.permissions.onAdded.addListener(discovery.clearAll);
+chrome.permissions.onRemoved.addListener(discovery.clearAll);
 chrome.permissions.onAdded.addListener(permissionsChanged);
 chrome.permissions.onRemoved.addListener(permissionsChanged);
 chrome.permissions.onAdded.addListener(() => void badge.refreshAll().catch(() => {}));
 chrome.permissions.onRemoved.addListener(() => void badge.refreshAll().catch(() => {}));
+chrome.tabs.onActivated?.addListener(discovery.activated);
 chrome.tabs.onActivated?.addListener(({ tabId }) => void badge.refresh(tabId).catch(() => {}));
 chrome.tabs.onUpdated?.addListener((tabId, change) => {
+  if (change.url || change.status === 'loading') discovery.clear(tabId);
+  else if (change.title !== undefined) discovery.recheck();
   // Chrome omits change.url on a tab whose host is not granted, but still reports loading.
   if (change.url || change.status === 'loading' || change.status === 'complete')
     void badge.refresh(tabId).catch(() => {});
 });
 chrome.storage.onChanged?.addListener((changes, area) => {
-  if (area === 'local' && ['settings', 'apiKey', 'keyEpoch', CONSENT_KEY, STATUS_KEY, QUOTA_STATE_KEY]
+  if (area !== 'local') return;
+  if (['settings', 'epoch', 'apiKey', 'keyEpoch', CONSENT_KEY].some((key) => Object.hasOwn(changes, key)))
+    discovery.clearAll();
+  else if (changes.recallReview || changes.personalVocabularyV1) discovery.recheck();
+  if (['settings', 'apiKey', 'keyEpoch', CONSENT_KEY, STATUS_KEY, QUOTA_STATE_KEY]
     .some((key) => Object.hasOwn(changes, key))) void badge.refreshAll().catch(() => {});
 });
 
@@ -218,6 +234,7 @@ chrome.alarms?.onAlarm?.addListener((a) => {
 });
 chrome.contextMenus?.onClicked?.addListener(captureMenuListener);
 chrome.tabs.onRemoved?.addListener((tabId) => {
+  discovery.clear(tabId, true);
   badge.removed(tabId);
   contentDocuments.delete(tabId);
   for (const [nonce, draft] of captureDrafts) if (draft.tabId === tabId) captureDrafts.delete(nonce);
