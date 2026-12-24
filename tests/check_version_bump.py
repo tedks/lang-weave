@@ -40,6 +40,7 @@ E2E_HARNESSES = (
     'extension/e2e/badge.mjs',
     'extension/e2e/browser.mjs',
     'extension/e2e/closed-shadow.js',
+    'extension/e2e/consent.mjs',
     'extension/e2e/gloss.mjs',
     'extension/e2e/gradual.mjs',
     'extension/e2e/guess.mjs',

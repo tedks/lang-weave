@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { PENDING_KEY, localDay } from '../src/events.js';
 import { EXPOSURES_KEY } from '../src/learning-log.js';
@@ -9,7 +10,7 @@ test('worker starts without chrome.alarms; update badge follows disk and page ev
   const realTimeout = globalThis.setTimeout;
   const held = [];
   globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 10000 ? (held.push(fn), 0) : realTimeout(fn, ms, ...rest));
-  const data = {
+  const data = { geminiConsent: consentRecord(true),
     settings: { enabled: true, newSitesEnabled: true },
     apiKey: 'synthetic-key',
   };

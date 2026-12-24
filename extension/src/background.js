@@ -24,6 +24,7 @@ import { createProgressHandlers } from './progress-handlers.js';
 import { createSites } from './sites.js';
 import { createBadge } from './badge.js';
 import { STATUS_KEY, QUOTA_STATE_KEY } from './quota-status.js';
+import { CONSENT_KEY, consentState } from './consent.js';
 export { RELOADED_KEY } from './update.js';
 
 const store = chrome.storage.local;
@@ -39,6 +40,7 @@ const worker = {
   startupUnsupportedSettings: false,
   keyIsolationUnavailable: true, // cleared only after Chrome accepts trusted-context storage
   keyRejectedEpoch: '', // an unsaved diagnostic must still stop this worker's rejected key
+  withdrawal: null, // set while a "stop using Gemini" is not yet stored; nothing may be sent meanwhile
 };
 const captureDrafts = new Map(); // worker memory only; a restart invalidates every nonce
 const completedCaptures = new Map(); // short-lived idempotent receipts; no draft/page metadata
@@ -73,8 +75,8 @@ const ready = (async () => {
   catch { worker.startupUnsupportedSettings = true; }
   if (!worker.keyIsolationUnavailable && settings?.apiKey)
     await store.set({ apiKey: settings.apiKey }); // 0.1 kept a pasted key in settings
-  // A stored settings object identifies an existing profile. Only a truly empty new profile
-  // needs onboarding; older profiles keep their existing access until they choose otherwise.
+  // A stored settings object identifies an existing profile. Neither kind may reach Gemini until its reader
+  // answers (consent.js). consentShown is read by builds before 0.16.2, so a new profile that rolls back still asks.
   // The same first write gives empty storage its install defaults (gradual learning on), so
   // no later write can race a choice; any other profile is only cleaned, never opted in.
   if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey)) await store.set({
@@ -103,7 +105,7 @@ const { checkUpdate, arm, updatePending } = createUpdate({ store, locked, modelC
   onBadgeChange: () => refreshBadges() });
 const badge = createBadge({ store, context, updatePending });
 refreshBadges = badge.refreshAll;
-const { clearCache, addLanguage, removeLanguage, save, removeKey, testKey, status, placement } = createSettingsHandlers({ store, cache, locked,
+const { clearCache, addLanguage, removeLanguage, save, geminiConsent, removeKey, testKey, status, placement } = createSettingsHandlers({ store, cache, locked,
   modelCall, worker, cooldown, cooldownKinds, context, broadcast, reviewState, reviewStatus, checkUpdate });
 const openReview = createReviewTabs({ tabs: chrome.tabs, windows: chrome.windows, runtime: chrome.runtime });
 const commands = createCommands({ tabs: chrome.tabs, context, save, openReview });
@@ -137,7 +139,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     event: () => record(msg, sender),
     status, clearCache, removeKey, testKey,
     recoverBudget: () => recoverBudget(msg),
-    save: () => save(msg),
+    save: () => save(msg, { fromWelcome: surfaces.has('welcome') }),
+    geminiConsent: async () => {
+      const reply = await geminiConsent(msg);
+      // A new site policy may enable tabs that were off during startup recovery.
+      if (msg.agreed) void recoverOpenTabs().catch(() => {});
+      return reply;
+    },
     setReadingSite: () => setReadingSite(msg, (choice) => sitesReady.then(() => save(choice))),
     placement: () => placement(msg),
     addLanguage: () => addLanguage(msg),
@@ -186,7 +194,7 @@ chrome.tabs.onUpdated?.addListener((tabId, change) => {
     void badge.refresh(tabId).catch(() => {});
 });
 chrome.storage.onChanged?.addListener((changes, area) => {
-  if (area === 'local' && ['settings', 'apiKey', 'keyEpoch', 'consentShown', STATUS_KEY, QUOTA_STATE_KEY]
+  if (area === 'local' && ['settings', 'apiKey', 'keyEpoch', CONSENT_KEY, STATUS_KEY, QUOTA_STATE_KEY]
     .some((key) => Object.hasOwn(changes, key))) void badge.refreshAll().catch(() => {});
 });
 
@@ -194,7 +202,12 @@ chrome.runtime.onInstalled.addListener(arm);
 chrome.commands?.onCommand?.addListener((command, tab) => {
   void ready.then(() => commands.handle(command, tab)).catch(() => {});
 });
-chrome.runtime.onInstalled.addListener(openWelcome);
+// After an update, a reader who saved a key but has not answered the current explanation finds reading stopped.
+chrome.runtime.onInstalled.addListener((details) => openWelcome(details, async () => {
+  await ready;
+  const data = await store.get(['apiKey', CONSENT_KEY]);
+  return !!data.apiKey && consentState(data[CONSENT_KEY]) === 'undecided';
+}));
 chrome.runtime.onStartup.addListener(arm);
 chrome.alarms?.onAlarm?.addListener((a) => {
   if (a.name !== ALARM) return;

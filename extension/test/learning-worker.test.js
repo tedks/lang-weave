@@ -1,10 +1,11 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 import { localDay } from '../src/events.js';
 
 test('worker serializes introductions and inline tickets, rejects stale/off/site messages', async () => {
   const prior = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { settings: { enabled: true, newSitesEnabled: true, gradual: true, newWordsPerDay: 1, inlineRecall: true },
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true, gradual: true, newWordsPerDay: 1, inlineRecall: true },
     apiKey: 'synthetic-key' };
   const listeners = [];
   const permissionAdded = [], permissionRemoved = [];

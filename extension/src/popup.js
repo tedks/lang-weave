@@ -39,12 +39,13 @@ async function refresh() {
   $('week').textContent = progress ? `${weekLine(progress.practisedThisWeek)} · ${headline(progress.verifiedKnown)}` : '';
   primary = primaryAction(progress || status.review);
   $('primary').textContent = primary.label;
-  const state = readingState(c, tab?.url, status.modelStatus, status.consentShown);
-  $('openWelcome').textContent = status.consentShown === false ? t('popup_welcome_route') : t('popup_read_sample');
+  const state = readingState(c, tab?.url, status.modelStatus);
+  $('openWelcome').textContent = c.consent === 'agreed' ? t('popup_read_sample') : t('popup_welcome_route');
   $('operation').textContent = status.modelStatus?.category === 'key_isolation_unavailable'
     ? statusLabel(status.modelStatus)
     : state === 'paused' ? t('popup_state_off')
     : state === 'needs_setup' ? t('popup_state_needs_setup')
+    : state === 'local_only' ? t('popup_state_local_only')
     : state === 'needs_key' ? t('popup_state_needs_key')
     : ['site_off', 'sensitive'].includes(state) ? t('popup_state_site_off')
     : state === 'needs_site' ? t('popup_state_needs_site')

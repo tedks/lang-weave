@@ -16,6 +16,43 @@ const geminiReply = (tweets) => ({
   json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ tweets }) }] } }] }),
 });
 
+// Pin the disclosure to the body actually handed to the transport. A shown word can
+// reach Google even when it is absent from the current list of candidate words.
+test('reading request reveals shown-today forms according to language and candidate status', async () => {
+  const outside = 'fixture-shown-outside-the-list';
+  const batch = [{ id: 'a', text: 'We read and write every morning but rest at night.' }];
+  const cases = [
+    ['es', [{ fr: 'y', en: 'and' }, { fr: 'pero', en: 'but' }]],
+    [GUARANI_STARTER, GUARANI_PACK.words.slice(0, 2)],
+    ['fr', [{ fr: 'et', en: 'and' }, { fr: 'mais', en: 'but' }]],
+  ];
+  for (const [language, [first, second]] of cases) {
+    for (const [gradual, status] of [[false, 'active'], [true, 'active'], [true, 'new'], [true, 'due']]) {
+      const words = [{ ...first, status }, { ...second, status: 'active' }];
+      const sent = [];
+      await requestSwaps({ apiKey: 'synthetic-fixture', model: DEFAULT_SETTINGS.model, level: 1, language,
+        batch, words, shownToday: [first.fr, outside], unknownLimit: gradual,
+        fetchImpl: async (_url, init) => {
+          sent.push(JSON.parse(init.body));
+          return geminiReply([{ id: 'a', swaps: [] }]);
+        } });
+      expect(sent).toHaveLength(1);
+      const prompt = sent[0].systemInstruction.parts[0].text;
+      const rankedByProgress = status === 'new' || status === 'due';
+      expect(prompt.includes('Across this request use at most')).toBe(gradual);
+      if (language === 'es') {
+        expect(prompt).not.toContain(outside);
+        const ordered = rankedByProgress ? 'y = and; pero = but' : 'pero = but; y = and';
+        expect(prompt).toContain(ordered);
+      } else if (rankedByProgress) {
+        expect(prompt).not.toContain(outside);
+      } else {
+        expect(prompt).toContain(JSON.stringify([first.fr, outside]));
+      }
+    }
+  }
+});
+
 describe('gemini', () => {
   test('request shape: system instruction, json schema, low thinking', () => {
     const body = buildRequest({ system: 'S', user: 'U', schema: { type: 'object' } });

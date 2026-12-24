@@ -76,7 +76,7 @@ try {
     // Plain reading path: a new profile starts with gradual on (FRESH_INSTALL_SETTINGS); gradual.mjs covers that.
     const { settings } = await chrome.storage.local.get('settings');
     if (!settings) throw new Error('worker never wrote its startup settings');
-    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-gloss-key', consentShown: true });
+    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-gloss-key', geminiConsent: { disclosure: 1, agreed: true } });
   }, longEntry);
   const options = await browser.newPage();
   await options.goto(`chrome-extension://${id}/src/options.html`);

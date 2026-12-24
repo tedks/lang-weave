@@ -25,7 +25,7 @@ try {
     // Plain reading path: a new profile starts with gradual on (FRESH_INSTALL_SETTINGS); gradual.mjs covers that.
     const { settings } = await chrome.storage.local.get('settings');
     if (!settings) throw new Error('worker never wrote its startup settings');
-    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-startup-key', consentShown: true });
+    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-startup-key', geminiConsent: { disclosure: 1, agreed: true } });
     globalThis.modelCalls = 0;
     const original = fetch;
     globalThis.fetch = async (url, init) => {

@@ -26,13 +26,14 @@ try {
     for (let i = 0; i < 100 && !(await chrome.storage.local.get('settings')).settings; i++)
       await new Promise((done) => setTimeout(done, 10));
     const { settings } = await chrome.storage.local.get('settings');
+    if (!settings) throw new Error('worker never wrote its startup settings');
     const now = Date.now();
     const d = new Date(now);
     const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const card = (reviews) => ({ due: now + 5 * 86400000, interval: 5, reviews, introducedDay: today });
     await chrome.storage.local.set({
       settings: { ...settings, gradual: true, inlineRecall: false, newWordsPerDay: 1, newSitesEnabled: true, guessFirst: true },
-      apiKey: 'synthetic-guess-key', consentShown: true,
+      apiKey: 'synthetic-guess-key', geminiConsent: { disclosure: 1, agreed: true },
       recallReview: { version: 1, cards: { y: card(1), pero: card(0), o: card(2) }, learning: { day: today, count: 0, pending: [] } },
     });
     globalThis.calls = [];

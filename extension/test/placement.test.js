@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { duolingoPreview, placementSamples } from '../src/placement.js';
@@ -41,7 +42,7 @@ test('Spanish placement opts in locally, prioritizes real reader matches, and pr
   const storage = { settings: { language: 'es', levelOverride: 0, gradual: true, newWordsPerDay: 1, inlineRecall: true },
     recallReview: { version: 1, cards: {
       'la cocina': legacyCard, 'la pregunta': { due: 2, interval: 1, reviews: 3 },
-    }, learning: { day: '', count: 0 } }, consentShown: true,
+    }, learning: { day: '', count: 0 } }, geminiConsent: consentRecord(true),
     readingEvents: [{ day: '2026-01-01', word: 'la cocina', kind: 'seen' }] };
   const listeners = [];
   const on = (list = []) => ({ addListener: (fn) => list.push(fn) });

@@ -149,8 +149,12 @@ const OBJECT_DETERMINERS = new Set(['a', 'an', 'the', 'my', 'your', 'his', 'her'
 const TIME_NOUN = /^(?:second|minute|hour|morning|afternoon|evening|day|night|week|month|year|spring|summer|autumn|fall|winter|weekend)s?$/u;
 const TIME_MODIFIERS = new Set(['next', 'last', 'past', 'whole', 'previous', 'coming', 'current', 'entire', 'few']);
 const LINE_BREAK = /[\r\n\u2028\u2029]/u;
+// A capital after these is name-like: Lt. Park, Mt. Hope, Man vs. Food, King Jr. Day. Jr. and Sr. can also end a
+// sentence, so only the name guard reads this list; sentenceStart still decides casing and verb context.
+const BEFORE_NAME = /\b(?:Jr|Sr|Lt|Capt|Mt|vs)\.\s*$/iu;
 const nameToken = (t, text, allowDialogue) => !!t && /^\p{Lu}/u.test(t.raw) && !/^I(?:['’]|$)/u.test(t.raw) &&
-  !/^O\.?K\.?$/u.test(t.raw) && !sentenceStart(text, t.start, { allowDialogue });
+  !/^O\.?K\.?$/u.test(t.raw) &&
+  (BEFORE_NAME.test(String(text).slice(0, t.start)) || !sentenceStart(text, t.start, { allowDialogue }));
 
 function tokenBefore(text, ts, at) {
   const previous = ts[at - 1];

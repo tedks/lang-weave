@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { Window } from 'happy-dom';
 import { hashKey } from '../src/hash.js';
@@ -20,7 +21,7 @@ test('runtime: key isolation, local events, site controls, stale replies, retrie
     getMonth() { return new RealDate(this.getTime() - 5 * 3600000).getUTCMonth(); }
     getDate() { return new RealDate(this.getTime() - 5 * 3600000).getUTCDate(); }
   }
-  const local = { settings: { apiKey: 'synthetic-gemini', enabled: true, levelOverride: 1 },
+  const local = { geminiConsent: consentRecord(true), settings: { apiKey: 'synthetic-gemini', enabled: true, levelOverride: 1 },
     hostKey: 'foreign-french-key', wordState: { version: 'french', words: [{ fr: 'et', en: 'and', status: 'active' }] } }; // foreign legacy data must be ignored
   const messageListeners = [], contentListeners = [];
   const toPages = [];

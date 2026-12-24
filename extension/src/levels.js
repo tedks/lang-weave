@@ -259,7 +259,7 @@ const ZERO_FRENCH = [
   highStakes('IRAs?|ETFs?', 'u'),
   highStakes('911|emergency|evacuat[\\p{L}]*|shooting|wildfire|earthquake|hurricane|tornado|active shooter'),
   highStakes('crimes?|criminals?|murder[\\p{L}]*|homicides?|arrest(?:ed|s)?|robber(?:y|ies)|assault(?:ed|s)?|stabb(?:ed|ing)|bar fight|(?:my|your|our|the) bank|bank[\u0027’]s account|banks? (?:froze|frozen|closed|fees?|accounts?)'),
-  highStakes('driving|drunk driv[\\p{L}]*|car crash|dui|speed limit|seat ?belt|injur(?:ed|ies|y)|collisions?|(?:car|bus|truck|plane|train|motorcycle|bike|highway|fatal|deadly|head-on|traffic) crashes?|crashes? (?:on|near) (?:route|highway|interstate|i-\\d+|us-\\d+|hwy)|drunk drivers?|hit-and-run'),
+  highStakes('driving|drunk driv[\\p{L}]*|car crash|dui|speed limit|seat ?belt|injur(?:ed|ies|y)|collisions?|(?:car|bus|truck|plane|train|motorcycle|bike|highway|fatal|deadly|head-on|traffic) crash(?:es)?|crash(?:es)? (?:on|near) (?:route|highway|interstate|i-\\d+|us-\\d+|hwy)|drunk drivers?|hit-and-run'),
 ];
 
 export function isZeroSpanish(text) {

@@ -75,7 +75,7 @@ if (process.argv.includes('--check')) {
     await welcome.screenshot({ path: join(rendered, shots[0][0]) });
 
     await welcome.locator('#onlySites').click();
-    await welcome.locator('#choiceStatus').getByText(/Only sites you turn on selected/).waitFor();
+    await welcome.locator('#choiceStatus').getByText(/^You agreed\. Lang Weave reads only the sites you turn on/).waitFor();
     const words = L1_WORDS.filter(({ en }) => ['and', 'but', 'with', 'always', 'because', 'important', 'possible'].includes(en));
     await worker.evaluate(async (candidateWords) => {
       for (let i = 0; i < 100 && !(await chrome.storage.local.get('settings')).settings; i++)
@@ -138,7 +138,7 @@ if (process.argv.includes('--check')) {
     await reading.goto('https://reading.example/a-table-for-everyone');
     try { await reading.locator('#opening .fw-word').first().waitFor({ timeout: 10000 }); }
     catch (error) {
-      const state = await worker.evaluate(async () => ({ stored: await chrome.storage.local.get(['settings', 'consentShown', 'modelStatus']),
+      const state = await worker.evaluate(async () => ({ stored: await chrome.storage.local.get(['settings', 'geminiConsent', 'modelStatus']),
         scripts: await chrome.scripting.getRegisteredContentScripts({ ids: ['weave-sites'] }),
         calls: globalThis.storeShotCalls, items: globalThis.storeShotItems, passages: globalThis.storeShotPassages }));
       throw new Error(`Reading did not weave: ${JSON.stringify({ url: reading.url(), title: await reading.title(), state })}`, { cause: error });

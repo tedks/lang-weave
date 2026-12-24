@@ -1,7 +1,6 @@
 // Content-script registration for granted origins, and the permission-change epoch.
-import { activeOn } from './worker-context.js';
 import { isZeroFrench } from './levels.js';
-import { validSiteHost } from './settings.js';
+import { hasSiteAccess, siteEnabled, validSiteHost } from './settings.js';
 
 const LOADER_FILE = 'src/content-loader.js';
 
@@ -75,9 +74,11 @@ export function createSites({ store, locked, worker, broadcast, context }) {
     const recoverOne = async ({ id, url }) => {
       if (!Number.isSafeInteger(id) || typeof url !== 'string' || recoveredTabs.has(id)) return;
       const eligible = async () => {
-        const [ctx, consent, tab] = await Promise.all([context(), store.get('consentShown'), chrome.tabs.get(id)]);
-        return consent.consentShown !== false && typeof tab.url === 'string' && tab.url === url &&
-          typeof tab.title === 'string' && !isZeroFrench(tab.title) && activeOn(ctx, tab.url);
+        const [ctx, tab] = await Promise.all([context(), chrome.tabs.get(id)]);
+        // This loader also serves local word capture. The reading path separately requires a key and agreement.
+        return typeof tab.url === 'string' && tab.url === url &&
+          typeof tab.title === 'string' && !isZeroFrench(tab.title) &&
+          siteEnabled(ctx.settings, url) && hasSiteAccess(url, ctx.origins);
       };
       if (!(await eligible())) return;
       // Any reply (including {ok:false}) proves the content handler is present. An

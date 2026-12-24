@@ -11,6 +11,7 @@
   body { max-width: 780px; margin: 2rem auto; padding: 0 1.25rem 3rem; font: 16px/1.55 system-ui, sans-serif; color: var(--ui-text); background: var(--ui-bg); }
   h1 { margin-bottom: .2rem; }
   h2 { margin-top: 0; }
+  h3 { margin: 1.2rem 0 .3rem; font-size: 1.05rem; }
   section { padding: 1.4rem; margin: 1.4rem 0; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 10px; }
   .muted { color: var(--ui-muted); }
   .sample-pickers { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
@@ -45,21 +46,36 @@
     <p><a id="practiceParagraph" href="paragraph.html" target="_blank" rel="noopener" data-i18n="paragraph_title">Practice a paragraph</a></p>
   </section>
   <section aria-labelledby="privacyHeading">
-    <h2 id="privacyHeading" data-i18n="welcome_privacy_heading">2. Choose where it may read</h2>
-    <p data-i18n="welcome_privacy_sends">When Lang Weave is on for a site, it sends readable text from that site's pages to Google's Gemini API with your own key. Gemini uses that context to choose words in the reading language you select in Settings. Forms, editable text and code blocks are skipped. Lang Weave has no account or telemetry.</p>
-    <p data-i18n="welcome_privacy_free_key">Google may use requests made with a free key to improve its products, and human reviewers may see them. A billed key avoids that use. Provider quotas and charges can still apply.</p>
+    <h2 id="privacyHeading" data-i18n="welcome_privacy_heading">2. Choose whether to use Gemini</h2>
+    <p id="askAgain" tabindex="-1" hidden data-i18n="welcome_ask_again">Reading on websites is paused until you answer. This explanation covers more than the one you saw before. Your key, site choices, words and reviews are unchanged.</p>
+    <p data-i18n="welcome_gemini_intro">To weave words into websites, Lang Weave sends page text to Google's Gemini API with your own key. Samples, paragraph practice, review and My words work without Gemini and send nothing.</p>
+    <h3 data-i18n="welcome_sends_heading">What goes to Google, and when</h3>
+    <ul>
+      <li data-i18n="welcome_sends_reading">On enabled sites, Lang Weave collects passages of readable text as they approach the visible part of the page. A queued passage can be sent after you scroll past it or switch tabs. It may include names or other personal details. Forms, editable text and code blocks are skipped.</li>
+      <li data-i18n="welcome_sends_words">With those passages: your language, reading level and density, and the words Gemini may use. That list can show how well you know each word, which words you have seen today, and words you saved. Turning gradual learning off leaves out how well you know each word and your saved words.</li>
+      <li data-i18n="welcome_sends_test">When you press Test key in Settings: the message “Reply OK.” No page text.</li>
+      <li data-i18n="welcome_sends_pack">When you generate a vocabulary pack in Settings: the language's code and name. No page text.</li>
+    </ul>
+    <p data-i18n="welcome_sends_always">Every request carries your key, and Google sees your IP address. Lang Weave does not add the page's address or title.</p>
+    <p data-i18n="welcome_privacy_conditions">No page text is sent until you agree here, save a key, turn a site on and Chrome allows it. Allowing a site in Chrome is not the same as agreeing. Webmail, banking, health, AI chat and other sensitive sites start off under either choice. Lang Weave also skips text that looks like health, legal or money matters, but neither check catches everything.</p>
+    <h3 data-i18n="welcome_google_heading">What Google may do with it</h3>
+    <p data-i18n="welcome_privacy_free_key">With a free key, Google may use what you send to improve its products, and human reviewers may read it. Google asks people not to send sensitive, confidential or personal information with a free key.</p>
+    <p data-i18n="welcome_privacy_billed_key">With a billed key, Google says it does not use it to improve its products. It still keeps logs for a limited time to detect abuse and for legal reasons. Quotas and charges apply to your key, and Lang Weave cannot tell which kind it is. In the EEA, the UK and Switzerland, Google's terms require paid service.</p>
     <p data-i18n="welcome_age_notice">The Gemini API requires users to be 18 or older.</p>
-    <p data-i18n="welcome_privacy_conditions">Page text is not sent until you add a key, choose a site policy here, and Chrome allows access to a site. Testing a key in Settings sends a short test prompt to Gemini. Generating a vocabulary pack in Settings sends a separate request to Gemini. Sensitive sites such as webmail, banking, health and AI chat start off under either choice. You can change sites later in Settings.</p>
+    <h3 data-i18n="welcome_local_heading">What is stored in this browser</h3>
+    <p data-i18n="welcome_privacy_local">These records are stored only here: settings and site choices, your review schedule and history, words you saved, generated packs, and recent word choices with a few words of the sentence around each. Requests carry only the details listed above. Your key is stored here too and goes only to Google. Lang Weave has no server, account or telemetry. Removing the extension deletes all of this.</p>
     <div class="choices">
-      <button id="onlySites" type="button" data-i18n="welcome_only_sites">Only sites I turn on · recommended</button>
-      <button id="allSites" type="button" data-i18n="welcome_all_sites">All sites except sensitive ones</button>
+      <button id="onlySites" type="button" data-i18n="welcome_only_sites">Agree and use only sites I turn on · recommended</button>
+      <button id="allSites" type="button" data-i18n="welcome_all_sites">Agree and use all sites except sensitive ones</button>
+      <button id="localOnly" type="button" data-i18n="welcome_local_only">Don't agree · use local features only</button>
     </div>
+    <p class="muted" data-i18n="welcome_change_note">You can change your answer here at any time. Choosing local features only stops new requests at once, but a request already sent cannot be recalled.</p>
     <p id="choiceStatus" role="status" aria-live="polite"></p>
     <div id="suggestX" hidden>
-      <p data-i18n="welcome_x_question">Read on X? You can allow x.com explicitly.</p>
+      <p data-i18n="welcome_x_question">Read on X? You can allow x.com here. That does not count as agreeing.</p>
       <button id="allowX" type="button" data-i18n="welcome_x_allow">Allow x.com</button>
-      <p id="xStatus" role="status" aria-live="polite"></p>
     </div>
+    <p id="xStatus" role="status" aria-live="polite"></p>
   </section>
   <section aria-labelledby="learnHeading">
     <h2 id="learnHeading" data-i18n="welcome_learn_heading">3. Add a key and start learning</h2>

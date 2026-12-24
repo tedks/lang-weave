@@ -39,8 +39,9 @@
     <button id="removeLanguage" type="button" hidden data-i18n="options_remove_language">Remove this generated language and its local progress</button>
     <details><summary data-i18n="options_add_language_summary">Add a language</summary>
       <p class="muted" data-i18n="options_add_language_intro">Generated vocabulary is experimental. Add your Gemini key below first. Use a language code such as fr or ja.</p>
-      <div class="field"><label for="newLanguage" data-i18n="options_new_language_label">Language code</label><input id="newLanguage" maxlength="20" placeholder="fr" autocomplete="off"><p class="hint muted" data-i18n="options_new_language_hint">A new pack is generated with Gemini and stored only in this extension.</p></div>
-      <button id="addLanguage" type="button" data-i18n="options_generate_vocabulary">Generate vocabulary</button>
+      <div class="field"><label for="newLanguage" data-i18n="options_new_language_label">Language code</label><input id="newLanguage" maxlength="20" placeholder="fr" autocomplete="off"><p class="hint muted" data-i18n="options_new_language_hint">Gemini receives the language code and its name with your key. The new pack is stored only in this extension.</p></div>
+      <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html" data-i18n="options_welcome_page">welcome page</a>.</p>
+      <button id="addLanguage" type="button" disabled data-i18n="options_generate_vocabulary">Generate vocabulary</button>
     </details>
     <p class="muted" data-i18n="options_level_info">Current effective level: <span id="levelInfo"></span></p>
     <div class="field"><label for="levelOverride" data-i18n="options_level_label">Reading level</label><select id="levelOverride" aria-describedby="levelHint"><option value="0" data-i18n="options_level_default">Beginner (default)</option><option value="1" data-i18n="options_level_1">1 · Beginner</option><option value="2" data-i18n="options_level_2">2 · Expanded</option></select><p id="levelHint" class="hint muted" data-i18n="options_level_hint">Choose which vocabulary levels may appear; these are not CEFR grades.</p></div>
@@ -57,12 +58,12 @@
     <h2 id="sitesHeading" data-i18n="options_sites_heading">Sites and privacy</h2>
     <p data-i18n="options_age_notice">The Gemini API requires users to be 18 or older.</p>
     <p id="consentNote" class="muted"></p>
-    <p id="welcomeLink" hidden data-i18n="options_welcome_link"><a href="welcome.html" data-i18n="options_welcome_link_text">Review the first-run privacy choices</a> before testing a key or generating vocabulary.</p>
+    <p id="welcomeLink"><a href="welcome.html" data-i18n="options_consent_link">See what Gemini receives, or change your answer</a></p>
     <div class="field"><label for="newSitesEnabled" data-i18n="options_new_sites_label">Other sites</label><select id="newSitesEnabled"><option value="true" data-i18n="options_new_sites_on">On by default</option><option value="false" data-i18n="options_new_sites_off">Only sites I turn on</option></select><p class="hint muted" data-i18n="options_new_sites_hint">Choose whether new permitted sites start on; sensitive sites still start off. Make the first choice on the welcome page.</p></div>
     <button id="grantSites" type="button" hidden data-i18n="options_grant_sites">Allow all websites</button>
     <p id="accessNote" class="muted"></p>
     <h3 data-i18n="options_exceptions_heading">Site exceptions</h3><div id="siteList"></div>
-    <p class="muted" data-i18n="options_privacy_note">Sites where it's on send readable page text to Gemini with your key. With a free key, Google may use it to improve its products; a paid key avoids that. Links and inline code go with their sentence but are never changed; code blocks, forms and editable text are skipped.</p>
+    <p class="muted" data-i18n="options_privacy_note">Sites that are on send readable page text, the words Gemini may use and your reading settings to Gemini with your key. With a free key, Google may use them to improve its products and human reviewers may read them; a billed key avoids that use. Links and inline code go with their sentence but are never changed; code blocks, forms and editable text are skipped.</p>
   </section>
   <section aria-labelledby="geminiHeading">
     <h2 id="geminiHeading" data-i18n="options_gemini_heading">Gemini</h2>
@@ -70,7 +71,9 @@
     <div class="field"><label for="apiKey" data-i18n="options_key_label">Gemini key</label><input type="password" id="apiKey" placeholder="AIza…" autocomplete="off"><p class="hint muted" data-i18n="options_key_hint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-i18n="options_key_hint_link">Get a Gemini key</a>: open AI Studio, create a key, then paste it here.</p></div>
     <p class="muted" data-i18n="options_billing_note">Use a billed key: Google may use free-tier text to improve products, and EEA, UK and Swiss users need paid services.</p>
     <p class="muted" data-i18n="options_call_cap_note">Lang Weave allows up to 1,000 model calls per local day. This is a request cap, not a spending limit; provider quotas and pricing still apply.</p>
-    <div class="actions"><button id="saveKey" type="button" data-i18n="options_save_key">Save key</button><button id="testKey" type="button" data-i18n="options_test_key">Test key</button><button id="removeKey" type="button" data-i18n="options_remove_key">Remove key</button></div>
+    <div class="actions"><button id="saveKey" type="button" data-i18n="options_save_key">Save key</button><button id="testKey" type="button" disabled data-i18n="options_test_key">Test key</button><button id="removeKey" type="button" data-i18n="options_remove_key">Remove key</button></div>
+    <p class="muted" data-i18n="options_test_key_note">Test key sends “Reply OK.” to Gemini with your key.</p>
+    <p class="muted" data-needs-agreement hidden data-i18n="options_needs_agreement">Available after you agree on the <a href="welcome.html" data-i18n="options_welcome_page">welcome page</a>.</p>
     <div id="keyFeedback" class="muted" role="status" aria-live="polite"></div>
   </section>
   <section aria-labelledby="dataHeading">

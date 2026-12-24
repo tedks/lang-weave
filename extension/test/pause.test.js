@@ -1,10 +1,11 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 
 // A popup pause takes effect before the next model request; legacy French host state has no authority.
 test('popup pause gates Gemini immediately and resume rejects stale requests without native messaging', async () => {
   const saved = Object.fromEntries(['chrome', 'fetch'].map((k) => [k, globalThis[k]]));
-  const data = { settings: { enabled: true, newSitesEnabled: true }, apiKey: 'synthetic-key',
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true }, apiKey: 'synthetic-key',
     hostKey: 'foreign-key', wordState: { paused: true, words: [{ fr: 'et', en: 'and', status: 'active' }] } };
   const listeners = [];
   const on = (arr = []) => ({ addListener: (fn) => arr.push(fn) });

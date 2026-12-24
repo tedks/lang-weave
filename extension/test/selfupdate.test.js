@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 
@@ -7,7 +8,7 @@ test('an update on disk reloads the extension once per version, after any model 
   const saved = Object.fromEntries(['chrome', 'fetch', 'setTimeout'].map((k) => [k, globalThis[k]]));
   const realTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 10000 ? 0 : realTimeout(fn, ms, ...rest));
-  const data = { settings: { enabled: true, newSitesEnabled: true }, apiKey: 'synthetic-key' };
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true }, apiKey: 'synthetic-key' };
   const listeners = [];
   const badges = [];
   const log = [];

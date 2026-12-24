@@ -5,6 +5,7 @@ import { MODELS } from './gemini.js';
 import { weekLine, headline } from './progress-text.js';
 import { mountPlacement } from './placement-page.js';
 import { hasSiteAccess } from './settings.js';
+import { CONSENT_KEY } from './consent.js';
 
 const $ = (id) => document.getElementById(id);
 localize();
@@ -42,14 +43,16 @@ async function renderSettings(generation) {
   status = next;
   const c = status.config;
   const s = c.settings;
+  const agreed = c.consent === 'agreed';
   $('update').hidden = !status.update;
   $('updateVersion').textContent = status.update || '';
   $('newSitesEnabled').value = String(s.newSitesEnabled);
-  $('newSitesEnabled').disabled = !status.consentShown;
-  $('consentNote').textContent = status.consentShown ? t('options_consent_chosen') : t('options_consent_pending');
-  $('welcomeLink').hidden = status.consentShown;
-  $('grantSites').hidden = !status.consentShown || all || !s.newSitesEnabled;
-  $('accessNote').textContent = s.newSitesEnabled
+  $('newSitesEnabled').disabled = !agreed;
+  $('consentNote').textContent = agreed ? t('options_consent_agreed')
+    : c.consent === 'declined' ? t('options_consent_declined') : t('options_consent_pending');
+  for (const note of document.querySelectorAll('[data-needs-agreement]')) note.hidden = agreed;
+  $('grantSites').hidden = !agreed || all || !s.newSitesEnabled;
+  $('accessNote').textContent = !agreed ? '' : s.newSitesEnabled
     ? (all ? t('options_access_all') : t('options_access_needs_ok'))
     : t('options_access_off');
   const effective = c.level ?? resolveLevel(s).effective;
@@ -84,8 +87,8 @@ async function renderSettings(generation) {
   $('reviewInfo').textContent = String(status.review.due);
   $('progressSummary').textContent = progress ? `${headline(progress.verifiedKnown)} · ${weekLine(progress.practisedThisWeek)}` : '';
   $('apiKey').placeholder = status.pastedKey ? t('options_key_saved_placeholder') : 'AIza…';
-  $('testKey').disabled = !status.pastedKey || !status.consentShown;
-  $('addLanguage').disabled = !status.consentShown;
+  $('testKey').disabled = !status.pastedKey || !agreed;
+  $('addLanguage').disabled = !agreed;
   $('removeKey').disabled = !status.pastedKey;
   if (status.modelStatus?.category === 'key_isolation_unavailable')
     $('keyFeedback').textContent = statusLabel(status.modelStatus);
@@ -147,7 +150,7 @@ $('addLanguage').addEventListener('click', () => run(async () => {
   button.disabled = true;
   $('operation').textContent = t('options_generating');
   try { await send({ type: 'addLanguage', code: $('newLanguage').value.trim() }); await refresh(); }
-  finally { button.disabled = false; $('operation').textContent = ''; }
+  finally { button.disabled = status?.config.consent !== 'agreed'; $('operation').textContent = ''; }
 }));
 $('removeLanguage').addEventListener('click', () => run(async () => {
   await send({ type: 'removeLanguage', code: status.config.language });
@@ -177,7 +180,7 @@ $('testKey').addEventListener('click', () => run(async () => {
       ? t('options_key_add_first') : result.category === 'changed' ? t('options_key_changed')
       : result.category === 'consent_required' ? t('options_key_consent_required')
       : statusLabel({ category: result.category }) || t('options_key_model_failed');
-  } finally { button.disabled = !status?.pastedKey || !status?.consentShown; }
+  } finally { button.disabled = !status?.pastedKey || status.config.consent !== 'agreed'; }
 }));
 $('removeKey').addEventListener('click', () => run(async () => {
   $('keyFeedback').textContent = '';
@@ -204,7 +207,7 @@ const refreshAfterExternalChange = () => {
 };
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && Object.keys(changes).some((key) =>
-    ['settings', 'apiKey', 'languagePacks', 'recallReview', 'personalVocabularyV1', 'spanishPlacement'].includes(key) ||
+    ['settings', 'apiKey', CONSENT_KEY, 'languagePacks', 'recallReview', 'personalVocabularyV1', 'spanishPlacement'].includes(key) ||
     key.endsWith(':recallReview'))) {
     refreshAfterExternalChange();
   }

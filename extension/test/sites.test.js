@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createSites } from '../src/sites.js';
@@ -33,7 +34,7 @@ test('reading context requires an explicit grant for static origins even when ge
   const saved = globalThis.chrome;
   const twitter = 'https://twitter.com/*';
   const origins = [...granted, twitter];
-  const data = { apiKey: 'fixture-key', settings: { newSitesEnabled: false,
+  const data = { geminiConsent: consentRecord(true), apiKey: 'fixture-key', settings: { newSitesEnabled: false,
     siteOverrides: { 'x.com': true, 'twitter.com': true, 'example.com': true } } };
   let explicitX = false;
   globalThis.chrome = {
@@ -159,10 +160,9 @@ test('no grants: nothing registered, an earlier registration is removed', async 
     .toEqual([['unregister', { ids: ['weave-sites'] }]]);
 });
 
-test('startup recovery probes granted tabs, rechecks consent, and injects each absent script once', async () => {
+test('startup restores local capture on enabled, granted tabs and injects each absent script once', async () => {
   const saved = globalThis.chrome;
   const calls = [];
-  let consentShown = true;
   const tabs = new Map([
     [1, { id: 1, url: 'https://example.com/article', title: 'Ordinary reading' }],
     [2, { id: 2, url: 'https://example.com/already', title: 'Ordinary reading' }],
@@ -192,9 +192,8 @@ test('startup recovery probes granted tabs, rechecks consent, and injects each a
       },
     },
   };
-  const store = { get: async () => ({ consentShown }) };
   try {
-    const sites = createSites({ store, locked: (fn) => fn(), worker: {}, broadcast: () => {}, context: async () => ctx });
+    const sites = createSites({ locked: (fn) => fn(), worker: {}, broadcast: () => {}, context: async () => ctx });
     await sites.recoverOpenTabs();
     await sites.recoverOpenTabs();
     expect(calls.filter(([kind]) => kind === 'query')).toHaveLength(2);
@@ -205,9 +204,14 @@ test('startup recovery probes granted tabs, rechecks consent, and injects each a
     expect(calls.filter(([kind]) => kind === 'css')).toHaveLength(1);
     expect(calls.filter(([kind]) => kind === 'marker')).toHaveLength(3);
     expect(calls.filter(([kind]) => kind === 'ping').map(([, id]) => id)).toEqual([1, 2, 7, 2, 7]);
-    consentShown = false;
+    ctx.paused = true;
+    ctx.hasKey = false;
     tabs.set(6, { id: 6, url: 'https://example.com/new', title: 'Ordinary reading' });
     await sites.recoverOpenTabs();
-    expect(calls.filter(([kind]) => kind === 'script')).toHaveLength(1);
+    expect(calls.filter(([kind]) => kind === 'script').map(([, args]) => args.target.tabId)).toEqual([1, 6]);
+    ctx.settings.enabled = false;
+    tabs.set(8, { id: 8, url: 'https://example.com/disabled', title: 'Ordinary reading' });
+    await sites.recoverOpenTabs();
+    expect(calls.filter(([kind]) => kind === 'script')).toHaveLength(2);
   } finally { globalThis.chrome = saved; }
 });

@@ -156,7 +156,7 @@ try {
       return { ...result, documentId, tabId: tab.id, live: response?.ok === true, registrations: scripts.length };
     }, { pageUrl, mark });
   }
-  async function upgrade(source, version) {
+  async function upgrade(source, version, answer = async () => {}) {
     const outgoingWorld = await documentWorld(true);
     assert.ok(outgoingWorld.live);
     await draft.fill(`unsaved at ${version}`);
@@ -176,6 +176,7 @@ try {
     await expectInstalled(manager, extensionId, managed, version, 80000);
     worker = await readyWorker(browser, extensionId, version);
     await mockProvider();
+    await answer();
     const current = await until(documentWorld, (world) => world.live && world.loader && world.registrations === 1,
       'the replacement listener and dynamic registration');
     assert.equal(current.documentId, outgoingWorld.documentId);
@@ -190,7 +191,22 @@ try {
     return current.tabId;
   }
 
-  await upgrade(LANG_WEAVE_WELCOME_EXTENSION, candidate.version);
+  // 0.15.2 saved a site choice under a shorter explanation. The update opens the welcome page behind the current
+  // tab. Local capture returns on the open page while Gemini waits for a new answer. The all-sites
+  // grant from 0.15.2 is still in place, so agreeing needs no second Chrome prompt.
+  const askedTab = () => browser.pages().find((tab) => tab !== welcome && tab.url() === extensionPage('welcome'));
+  await upgrade(LANG_WEAVE_WELCOME_EXTENSION, candidate.version, async () => {
+    const asked = await until(askedTab, Boolean, 'the update to open the welcome page');
+    await asked.locator('#askAgain').waitFor();
+    await sleep(800);
+    await until(documentWorld, (world) => world.live, 'local capture before renewed agreement');
+    assert.deepEqual(await worker.evaluate(() => globalThis.readingFixture), []);
+    await asked.bringToFront();
+    await asked.locator('#allSites').click();
+    await asked.locator('#choiceStatus').getByText(/^You agreed\. Lang Weave reads the sites you allow in Chrome/).waitFor();
+    await asked.close();
+    await page.bringToFront();
+  });
   assert.equal(await page.evaluate(() => outgoingWord === document.querySelector('#story .fw-word')), true);
   await page.evaluate((text) => {
     const p = document.createElement('p');
@@ -219,6 +235,7 @@ try {
   await page.reload();
   await flip(word);
   await upgrade(next, nextVersion);
+  assert.equal(askedTab(), undefined, 'an update that changes nothing in the explanation does not ask again');
   assert.equal(await page.evaluate(() => outgoingWord.isConnected), false);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.reloadTestRetired), 'true',
     'the outgoing world restored the word while its runtime was still valid');

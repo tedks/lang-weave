@@ -8,11 +8,13 @@ export const ALARM = 'updates';
 // differs after that (or reload fails), mark the toolbar icon so the user can reload by hand.
 export const RELOADED_KEY = 'reloadedFor';
 
-// The first-run page is an install event, never an update or an unpacked reload.
-export function openWelcome(details) {
-  if (details?.reason === 'install') {
-    void Promise.resolve(chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome.html') })).catch(() => {});
-  }
+// The first-run page opens on install. An update or an unpacked reload opens it only when the reader has an
+// answer to give (askAgain in background.js), and then behind the current tab: reading has stopped, and this says why.
+export function openWelcome(details, askAgain = async () => false) {
+  const url = chrome.runtime.getURL('src/welcome.html');
+  if (details?.reason === 'install') void Promise.resolve(chrome.tabs.create({ url })).catch(() => {});
+  if (details?.reason === 'update')
+    void askAgain().then((ask) => ask ? chrome.tabs.create({ url, active: false }) : undefined).catch(() => {});
 }
 
 // Only an unpacked (development) install runs from files that can change under it. The Chrome Web Store and Edge

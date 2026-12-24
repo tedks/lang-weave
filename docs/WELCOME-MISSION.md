@@ -1,5 +1,26 @@
 # First-run welcome page
 
+## 0.16.2 agreement to use Gemini
+
+This section replaces the 0.12.9 decision below that a profile with no `consentShown` flag stays allowed.
+
+**What changed for a reader.** Step 2 of the page lists what each Gemini request carries, what Google may do with it on free and billed keys, and what is stored in the browser. It then offers two ways to agree, each with a site policy, and one equal way to refuse. Nothing goes to Gemini without a current agreement: not page text, the key test or a generated vocabulary request. The line under the buttons is read back from storage, so it states what was saved and not what was pressed.
+
+**Decisions.**
+
+- A versioned record, `geminiConsent`, replaces the boolean. Every profile from an earlier build is asked again, because 0.12.9 to 0.16.1 never named the word list or the learning signals. A Chrome grant, a key or the old flag does not answer for anyone.
+- A refusal is an answer. It gets a muted badge and its own popup line, and later versions do not ask again.
+- The last answer to reach the worker wins, across tabs. No clock decides it, because a clock can be set back. Agreeing to all sites can wait minutes on Chrome's prompt, so that press takes a ticket from the worker, and the answer counts only if it brings the current one back. Every answer replaces the ticket. A refusal never needs one, so even a late refusal stops Gemini.
+- The ticket lives only in the worker's memory, because a refusal that could not be saved does too. Chrome stops an idle worker after about 30 seconds, so a reader who leaves Chrome's prompt open for longer is asked to choose again. Chrome has granted access by then, so the second press shows no prompt.
+- A refusal stops requests as it arrives, before it is stored. If storing it fails, the running worker still stops, and the page reports the failure. A worker that restarts after that reads the older stored answer.
+- After an update, the page opens in a background tab for a reader who has a saved key and no current answer. This is the one exception to opening on install only. Without it, reading would stop with only a badge and a popup line to say why. It repeats on each update until the reader answers.
+- The buttons are never disabled, because that drops keyboard focus.
+- No answer changes a key, site exception, Chrome grant, card or log.
+
+**Out of scope.** Billing attestation (DECISIONS D3a), the Store's region and audience rulings, the default site policy, and the hosted privacy policy.
+
+**Not verified here.** No live Gemini request, real profile, Store install or screen reader was used. `docs/store-assets/01-welcome.png` shows the earlier page.
+
 ## 0.12.22 consent navigation follow-up
 
 PR #45 makes pending consent visible in the popup with a route back to welcome after that tab is closed. Settings leaves the first site-policy choice on welcome by disabling its site-default select and all-sites grant while consent is pending; a late `consent_required` key-test result points back to welcome. The disclosure now names generated vocabulary as a Gemini request. Worker consent rechecks are unchanged. The Chromium welcome gate closes the first tab and follows the popup route before choosing a policy.

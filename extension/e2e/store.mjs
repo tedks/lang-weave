@@ -50,7 +50,7 @@ async function launch(label, manifest, source = root, consent = true) {
     // Plain reading path: a new profile starts with gradual on (FRESH_INSTALL_SETTINGS); gradual.mjs covers that.
     const { settings } = await chrome.storage.local.get('settings');
     if (!settings) throw new Error('worker never wrote its startup settings');
-    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-store-key', ...(consent ? { consentShown: true } : {}) });
+    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-store-key', ...(consent ? { geminiConsent: { disclosure: 1, agreed: true } } : {}) });
   }, consent);
   return { context, worker, id: new URL(worker.url()).host };
 }
@@ -130,9 +130,11 @@ try {
     assert.match(await welcome.locator('#xStatus').textContent(), /x.com allowed/);
     assert.deepEqual(await welcome.evaluate(() => globalThis.__xRequest), { origins: ['https://x.com/*'] });
     assert.equal(await onboardingWorker.evaluate(() => chrome.permissions.contains({ origins: ['https://x.com/*'] })), false);
-    const saved = await onboardingWorker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown']));
+    const saved = await onboardingWorker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent']));
     assert.equal(saved.settings.siteOverrides['x.com'], true);
-    assert.equal(saved.consentShown, false, 'an X grant is not a first-run site policy choice');
+    assert.equal(saved.consentShown, false);
+    assert.equal(saved.geminiConsent, undefined, 'an X grant is not an agreement to use Gemini');
+    assert.equal(await welcome.locator('#choiceStatus').textContent(), 'No answer yet. Nothing is sent to Gemini.');
     await onboarding.close();
     open = undefined;
   }

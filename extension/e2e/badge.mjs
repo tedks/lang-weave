@@ -55,9 +55,13 @@ try {
   await page.goto('https://reading.example/no-key');
   tabId = await worker.evaluate(async () => (await chrome.tabs.query({ url: 'https://reading.example/*' }))[0]?.id);
   assert.ok(tabId, 'granted test page has a visible tab ID');
-  const setup = await waitFor('!', 'Finish setup in the welcome page');
-  assert.equal(setup.title, 'Finish setup in the welcome page');
-  await worker.evaluate(() => chrome.storage.local.set({ consentShown: true })); // synthetic completion of the welcome choice
+  const setup = await waitFor('!', 'Reading is paused until you choose whether to use Gemini');
+  assert.equal(setup.title, 'Reading is paused until you choose whether to use Gemini');
+  // Synthetic answers from the welcome page: a no is settled, so it asks for no attention.
+  await worker.evaluate(() => chrome.storage.local.set({ geminiConsent: { disclosure: 1, agreed: false } }));
+  const localOnly = await waitFor('–', 'Gemini is off; practice and review still work');
+  assert.equal(colorCss(localOnly.color), 'rgb(89, 99, 107)');
+  await worker.evaluate(() => chrome.storage.local.set({ geminiConsent: { disclosure: 1, agreed: true } }));
   const needsKey = await waitFor('!', 'Add your Gemini key');
   assert.equal(needsKey.title, 'Add your Gemini key');
   assert.equal(colorCss(needsKey.color), 'rgb(155, 34, 27)');

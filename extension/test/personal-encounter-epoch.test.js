@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { expect, test } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 import { addPersonal, cleanPersonal } from '../src/personal.js';
@@ -13,7 +14,7 @@ async function mixedEncounter(name, { change = '', failure = '' } = {}) {
   const personal = cleanPersonal(null);
   const entry = addPersonal(personal, { source: 'shimmer', target: 'brillar', sense: 'shimmer',
     direction: 'en-to-target' }, 'es', Date.now(), '00000000-0000-4000-8000-000000000001').entry;
-  const data = { settings: { enabled: true, newSitesEnabled: true, gradual: true,
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true, gradual: true,
     newWordsPerDay: 1 }, apiKey: 'synthetic-key', personalVocabularyV1: personal };
   const messages = [], added = [], removed = [], writes = [];
   const event = (listeners = []) => ({ addListener(fn) { listeners.push(fn); } });

@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { DAY_MS, REVIEW_KEY } from '../src/review.js';
 import { RETRIEVALS_KEY } from '../src/learning-log.js';
@@ -55,7 +56,7 @@ async function boot(name, data, origins = [], beforePermissions = () => {}) {
 
 test('a delayed sighting keeps its local date without replacing the next day’s seen counts', async () => {
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: false } };
+  const data = { geminiConsent: consentRecord(true), apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: false } };
   const before = new Date(2026, 9, 20, 23, 59).getTime(), after = new Date(2026, 9, 21, 0, 1).getTime();
   let crossMidnight = false;
   let waitForMidnight;
@@ -116,7 +117,7 @@ test('accepted reading days and reviews are unioned within the active pack and p
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   const personalId = `personal:es:${UUID}`;
   const { source, version } = baseline();
-  const data = { apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: true },
+  const data = { geminiConsent: consentRecord(true), apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: true },
     languagePacks: source.languagePacks,
     [PENDING_KEY]: [{ word: 'y', kind: 'seen', day: '2026-10-17' }, { word: 'y', kind: 'peek', day: '2026-10-16' },
       { word: 'unknown', kind: 'seen', day: '2026-10-18' }, { word: 'y', kind: 'seen', day: '2026-10-00' }],

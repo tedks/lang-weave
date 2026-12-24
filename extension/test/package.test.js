@@ -364,8 +364,8 @@ test('package: both builds ship the English locale and every manifest message re
   }
 });
 
-test('package: the real extension verifies cleanly', () => {
-  const packaged = build();
+test.each([false, true])('package: Settings is reachable from the manifest (store=%s)', (store) => {
+  const packaged = build({ store });
   expect(packaged.files).toContain('src/options.html');
   expect(packaged.files).toContain('src/options.js');
   expect(JSON.parse(readZip(packaged.bytes).find((entry) => entry.name === 'manifest.json').data.toString())

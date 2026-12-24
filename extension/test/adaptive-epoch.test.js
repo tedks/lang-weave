@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { expect, test } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 
@@ -8,7 +9,7 @@ const passage = 'We discussed the idea with friends today.';
 
 async function heldLookup({ name, lookup, change, prime = false }) {
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { settings: { enabled: true, newSitesEnabled: true, gradual: true,
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true, gradual: true,
     newWordsPerDay: 1 }, apiKey: 'synthetic-key' };
   if (prime) data.recallReview = { version: 1, cards: {
     'la idea': { due: Date.now() - 1000, interval: 2, reviews: 2 },

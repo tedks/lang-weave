@@ -313,8 +313,11 @@ try {
   await page.locator('#demoLanguage:enabled').waitFor();
   assert.equal(await page.getByText('The Gemini API requires users to be 18 or older.').count(), 1);
   assert.equal(await page.locator('#suggestX').isHidden(), true, 'the unpacked build already has a static X script');
-  const before = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'apiKey']));
+  const before = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent', 'apiKey']));
   assert.equal(before.consentShown, false);
+  assert.equal(before.geminiConsent, undefined);
+  await page.locator('#choiceStatus').getByText('No answer yet. Nothing is sent to Gemini.', { exact: true }).waitFor();
+  assert.equal(await page.locator('#askAgain').isHidden(), true, 'a new reader is not told the explanation changed');
   assert.equal(before.apiKey, undefined);
   assert.equal(before.settings.language, 'es');
   const permissions = await worker.evaluate(() => chrome.permissions.getAll());
@@ -351,7 +354,7 @@ try {
   await fromSample.close();
   await pickerFor(page).selectOption({ label: spanish.name });
   assert.deepEqual(await page.locator('#demo').getByRole('button').allTextContents(), spanish.targets);
-  assert.deepEqual(await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'apiKey'])), before);
+  assert.deepEqual(await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent', 'apiKey'])), before);
   assert.deepEqual(await worker.evaluate(() => chrome.permissions.getAll()), permissions);
   // A real install's first startup writes the new-profile learning default (gradual-default-on-install-ruling).
   assert.equal(before.settings.gradual, true);
@@ -513,9 +516,10 @@ try {
   await otherSettings.close();
   assert.equal(await saveStartingPoint.evaluate((button) => button === document.activeElement), true);
   console.log('PASS: installed Welcome and Settings refresh each other, preserve competing drafts and focus, and ignore closed or superseded responses.');
-  const placed = await worker.evaluate(() => chrome.storage.local.get(['settings', 'spanishPlacement', 'consentShown', 'apiKey', 'recallReview']));
+  const placed = await worker.evaluate(() => chrome.storage.local.get(['settings', 'spanishPlacement', 'consentShown', 'geminiConsent', 'apiKey', 'recallReview']));
   assert.equal(placed.spanishPlacement, 2);
   assert.equal(placed.consentShown, false);
+  assert.equal(placed.geminiConsent, undefined);
   assert.equal(placed.apiKey, undefined);
   assert.equal(placed.recallReview, undefined);
   assert.deepEqual(placed.settings, before.settings, 'placement leaves the regular settings intact');
@@ -549,7 +553,7 @@ try {
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${id}/src/popup.html`);
   await popup.getByRole('link', { name: 'Review privacy choices', exact: true }).waitFor();
-  await popup.locator('#operation').getByText(/Finish setup/).waitFor();
+  await popup.locator('#operation').getByText('Reading is paused until you choose whether to use Gemini.', { exact: true }).waitFor();
   const options = await context.newPage();
   await options.goto(`chrome-extension://${id}/src/options.html`);
   await options.locator('#newSitesEnabled[disabled]').waitFor();
@@ -558,10 +562,11 @@ try {
   const reopenedPromise = context.waitForEvent('page', { predicate: (p) => p.url() === welcomeUrl });
   await popup.locator('#openWelcome').click();
   const reopened = await reopenedPromise;
-  await reopened.getByRole('button', { name: /Only sites I turn on/ }).click();
-  await reopened.getByRole('status').getByText(/Only sites you turn on selected/).waitFor();
-  const after = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown']));
-  assert.equal(after.consentShown, true);
+  await reopened.getByRole('button', { name: /^Agree and use only sites I turn on/ }).click();
+  await reopened.getByRole('status').getByText(/^You agreed\. Lang Weave reads only the sites you turn on/).waitFor();
+  const after = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent']));
+  assert.equal(after.consentShown, true); // builds before 0.16.2 read only this
+  assert.deepEqual(after.geminiConsent, { disclosure: 1, agreed: true });
   assert.equal(after.settings.newSitesEnabled, false);
   assert.equal(after.settings.gradual, true); // the site choice merges; it never resets the learning default
   assert.deepEqual(await worker.evaluate(() => chrome.permissions.getAll().then(({ origins }) => origins

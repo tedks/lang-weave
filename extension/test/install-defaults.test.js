@@ -1,3 +1,4 @@
+import { DISCLOSURE } from '../src/consent.js';
 // Gradual learning starts on, at five new words a day, only for a truly new profile
 // (gradual-default-on-install-ruling): completely empty storage at worker startup, written in that same
 // first settings write. Every opt-in case is paired with the nearest case that must stay unchanged.
@@ -133,7 +134,7 @@ test('a choice written after startup is never reset by the install event', () =>
   // The welcome page's site choice merges with the new profile's defaults.
   const other = worker({});
   await other.load();
-  expect(await other.send({ type: 'save', consentShown: true, settings: { newSitesEnabled: false } }, welcome)).toEqual({ ok: true });
+  expect(await other.send({ type: 'geminiConsent', agreed: true, disclosure: DISCLOSURE, newSitesEnabled: false }, welcome)).toEqual({ ok: true });
   expect(other.data.settings).toMatchObject({ gradual: true, newWordsPerDay: 5, newSitesEnabled: false });
   expect(other.data.consentShown).toBe(true);
 }));
@@ -147,9 +148,11 @@ test('gradual on does not let a new profile reach Gemini before the welcome choi
   const passage = 'We read books and enjoy quiet evenings every week.';
   const request = async () => { const { revision } = await fresh.send({ type: 'config' }, page);
     return fresh.send({ type: 'swaps', revision, items: [{ text: passage, key: `${revision}:${hashKey(passage)}` }] }, page); };
-  expect((await request()).error).toContain('Choose site access');
+  expect((await request()).stale).toBe(true);
   expect(fresh.state.fetches).toBe(0);
-  expect(await fresh.send({ type: 'save', consentShown: true, settings: { newSitesEnabled: true } }, welcome)).toEqual({ ok: true });
+  const allSites = { type: 'geminiConsent', agreed: true, disclosure: DISCLOSURE, newSitesEnabled: true };
+  const { ticket } = await fresh.send({ ...allSites, prompt: 'open' }, welcome);
+  expect(await fresh.send({ ...allSites, prompt: 'allowed', ticket }, welcome)).toEqual({ ok: true });
   expect((await request()).results).toBeDefined();
   expect(fresh.state.fetches).toBe(1);
 }));

@@ -22,8 +22,9 @@ export const SURFACES = Object.freeze([
     ['status', 'save', 'recoverBudget', 'progress', 'setReadingSite', 'openReview']),
   surface('options', (sender) => sender.url === chrome.runtime.getURL('src/options.html'),
     ['status', 'save', 'addLanguage', 'removeLanguage', 'clearCache', 'removeKey', 'testKey', 'progress', 'placement']),
+  // Only this page explains what Gemini receives, so only it may record the reader's answer.
   surface('welcome', (sender) => sender.url === chrome.runtime.getURL('src/welcome.html'),
-    ['save', 'placement']),
+    ['save', 'placement', 'geminiConsent']),
   // My words: read-only progress and the merged list, plus scope-guarded word actions.
   surface('words', (sender) => sender.url === chrome.runtime.getURL('src/words.html'),
     ['progress', 'wordsList', 'wordPractice', 'wordKnown', 'wordReset', 'personalArchive']),

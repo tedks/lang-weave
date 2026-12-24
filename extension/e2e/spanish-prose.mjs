@@ -100,7 +100,7 @@ for (const [gradual, level] of [[false, 1], [true, 1], [false, 2], [true, 2]]) {
       await chrome.storage.local.set({ settings: { ...settings, gradual, newWordsPerDay: 10, newSitesEnabled: false,
         siteOverrides: { [host]: true } },
         ...(level === 2 ? { spanishPlacement: 2 } : {}),
-        apiKey: 'synthetic-prose-key', consentShown: true });
+        apiKey: 'synthetic-prose-key', geminiConsent: { disclosure: 1, agreed: true } });
     }, { cases, gradual, host, level });
     // Chromium's extensions manager records the grant. The extension activates the
     // same optional origin through its permission API in the disposable profile.

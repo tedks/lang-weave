@@ -3,6 +3,7 @@ import { chromeStorage } from './cache.js';
 import { classifyProviderFailure, cleanQuotaState, newCooldownEntry, readBoundedBody,
   safeModelStatus, statusLabel, visibleModelStatus, rejectedForEpoch, STATUS_KEY, QUOTA_STATE_KEY } from './quota-status.js';
 import { API_BASE } from './gemini.js';
+import { CONSENT_KEY, DISCLOSURE, consentRecord, consentState } from './consent.js';
 import { cleanSettings } from './settings.js';
 import { MIN_RETENTION, MAX_RETENTION } from './fsrs.js';
 import { localDay } from './events.js';
@@ -16,6 +17,17 @@ import { RELOADED_KEY, selfUpdating } from './update.js';
 
 export function createSettingsHandlers({ store, cache, locked, modelCall, worker, cooldown, cooldownKinds,
     context, broadcast, reviewState, reviewStatus, checkUpdate }) {
+  // A new agreement can authorize a new action, but cannot revive queued or in-flight work.
+  // Pending actions and this counter share the lifetime of this worker instance.
+  let withdrawals = 0;
+  // Answers about Gemini count in the order they reach this worker, never by a clock, which can be set back.
+  // Every answer replaces this ticket. A yes to all sites waits on Chrome's prompt, so it takes the ticket when it
+  // is pressed and counts only if that is still the current one afterwards. The ticket is never stored: a no that
+  // could not be saved is known only here, so a restarted worker must refuse a yes pressed before it started.
+  let consentTicket = crypto.randomUUID();
+  const consented = (data) => !worker.withdrawal && consentState(data[CONSENT_KEY]) === 'agreed';
+  const consentRequired = () => new Error('Agree to Gemini use on the welcome page first');
+
   async function clearCache() {
     const removed = await locked(async () => {
       await store.set({ epoch: crypto.randomUUID() });
@@ -29,8 +41,14 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
     if (worker.keyIsolationUnavailable) throw new Error(statusLabel({ category: 'key_isolation_unavailable' }));
     const code = languageCode(msg.code);
     if (!code) throw new Error('Enter a valid target-language code such as fr or ja');
-    const before = await store.get(['settings', 'apiKey', 'keyEpoch', STATUS_KEY, PACKS_KEY]);
-    if ((await store.get('consentShown')).consentShown === false) throw new Error('Choose site access on the welcome page first');
+    const withdrawalsAtStart = withdrawals;
+    const choiceChanged = () => new Error('Your Gemini choice changed while generating vocabulary. Try again.');
+    const requireAgreement = (data) => {
+      if (!consented(data)) throw consentRequired();
+      if (withdrawalsAtStart !== withdrawals) throw choiceChanged();
+    };
+    const before = await store.get(['settings', 'apiKey', 'keyEpoch', STATUS_KEY, PACKS_KEY, CONSENT_KEY]);
+    requireAgreement(before);
     const selected = cleanSettings(before.settings).language;
     if (!before.apiKey) throw new Error('Add your Gemini key first');
     if ((before.keyEpoch && worker.keyRejectedEpoch === before.keyEpoch) || rejectedForEpoch(before[STATUS_KEY], before.keyEpoch))
@@ -39,11 +57,11 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
     if (Object.keys(cleanPacks(before[PACKS_KEY])).length >= MAX_PACKS) throw new Error(`Maximum of ${MAX_PACKS} generated languages reached`);
     const model = cleanSettings(before.settings).model;
     const pack = await modelCall(async () => {
-      const current = await store.get(['apiKey', 'keyEpoch', 'settings', STATUS_KEY, 'consentShown']);
+      const current = await store.get(['apiKey', 'keyEpoch', 'settings', STATUS_KEY, CONSENT_KEY]);
       if (current.apiKey !== before.apiKey || current.keyEpoch !== before.keyEpoch ||
           cleanSettings(current.settings).model !== model || cleanSettings(current.settings).language !== selected)
         throw new Error('Model settings changed while generating; try again');
-      if (current.consentShown === false) throw new Error('Choose site access on the welcome page first');
+      requireAgreement(current);
       if ((current.keyEpoch && worker.keyRejectedEpoch === current.keyEpoch) || rejectedForEpoch(current[STATUS_KEY], current.keyEpoch))
         throw new Error(statusLabel({ category: 'key_rejected' }));
       if (await callsToday(chromeStorage) >= DAILY_MODEL_CALLS) throw new Error('Daily model limit reached; try again tomorrow');
@@ -51,15 +69,16 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
         return await generatePack({ code, apiKey: before.apiKey, model,
           fetchImpl: async (...args) => {
             const { response } = await locked(async () => {
-              const latest = await store.get(['apiKey', 'keyEpoch', 'settings', STATUS_KEY, 'consentShown']);
+              const latest = await store.get(['apiKey', 'keyEpoch', 'settings', STATUS_KEY, CONSENT_KEY]);
               if (latest.apiKey !== before.apiKey || latest.keyEpoch !== before.keyEpoch ||
                   cleanSettings(latest.settings).model !== model ||
                   cleanSettings(latest.settings).language !== selected)
                 throw new Error('Model settings changed while generating; try again');
-              if (latest.consentShown === false) throw new Error('Choose site access on the welcome page first');
+              requireAgreement(latest);
               if ((latest.keyEpoch && worker.keyRejectedEpoch === latest.keyEpoch) || rejectedForEpoch(latest[STATUS_KEY], latest.keyEpoch))
                 throw new Error(statusLabel({ category: 'key_rejected' }));
               await countCall(chromeStorage);
+              if (worker.withdrawal) throw consentRequired(); // counting can yield to a stop
               return { response: fetch(...args) };
             });
             return response;
@@ -69,18 +88,20 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
           try {
             await locked(async () => {
               const latest = await store.get(['apiKey', 'keyEpoch']);
-              if (latest.apiKey !== before.apiKey || latest.keyEpoch !== before.keyEpoch) return;
+              if (withdrawalsAtStart !== withdrawals || latest.apiKey !== before.apiKey || latest.keyEpoch !== before.keyEpoch) return;
               worker.keyRejectedEpoch = before.keyEpoch;
               await store.set({ [STATUS_KEY]: safeModelStatus({ category: 'key_rejected',
                 at: Date.now(), model, keyEpoch: before.keyEpoch }) });
             });
           } catch { /* the worker-memory rejection still prevents another call */ }
+          if (withdrawalsAtStart !== withdrawals) throw choiceChanged();
         }
         throw error;
       }
     });
     await locked(async () => {
-      const current = await store.get(['settings', 'apiKey', PACKS_KEY]);
+      const current = await store.get(['settings', 'apiKey', PACKS_KEY, CONSENT_KEY]);
+      requireAgreement(current);
       const packs = cleanPacks(current[PACKS_KEY]);
       if (packs[code] || Object.keys(packs).length >= MAX_PACKS) throw new Error('Languages changed while generating; try again');
       if (cleanSettings(current.settings).language !== selected) throw new Error('Selection changed while generating; try again');
@@ -117,16 +138,30 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
   }
 
   // msg.settings: a partial patch; msg.siteOverride: { host, enabled: true | false | null (reset) }; msg.apiKey.
-  async function save(msg, forceKeyRotation = false) {
+  // The second argument is internal: no message can rotate the key or record an answer about Gemini through save.
+  async function save(msg, { forceKeyRotation = false, consent, fromWelcome = false } = {}) {
     if (worker.keyIsolationUnavailable && typeof msg.apiKey === 'string' && msg.apiKey.trim())
       throw new Error(statusLabel({ category: 'key_isolation_unavailable' }));
     if (typeof msg.apiKey === 'string' && !msg.apiKey.trim() && !forceKeyRotation)
       throw new Error('Use Remove key to delete the saved key.');
-    if (msg.consentShown === true && typeof msg.settings?.newSitesEnabled !== 'boolean')
-      throw new Error('Choose a site policy before confirming consent');
     worker.settingsGeneration++;
+    if (consent) consentTicket = crypto.randomUUID();
+    const ticket = consentTicket;
+    // A stop counts as it arrives: before its write gets the lock, and even if that write then fails.
+    if (consent && !consent.agreed) {
+      withdrawals++;
+      worker.withdrawal = consent;
+    }
+    let stale = false;
+    let keptOff = false;
     await locked(async () => {
       const saved = await store.get(['settings', 'apiKey']);
+      // The optional Welcome prompt may have stayed open while the reader switched X off in the popup.
+      if (fromWelcome && msg.siteOverride?.host === 'x.com' && msg.siteOverride.enabled === true &&
+          saved.settings?.siteOverrides?.['x.com'] === false) {
+        keptOff = true;
+        return;
+      }
       if (msg.settings && typeof msg.settings === 'object' && Object.hasOwn(msg.settings, 'language') &&
           !bundledLanguage(msg.settings.language) && languageCode(msg.settings.language) !== msg.settings.language) {
         throw new Error('Invalid language code');
@@ -149,8 +184,14 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
         if (msg.settings && Object.hasOwn(msg.settings, 'language')) throw new Error('Choose a generated language pack');
         next.language = 'es';
       }
+      // A yes can be superseded while any settings or language-pack read is pending.
+      // Check after the last read, with no further yield before the write. Always store a refusal.
+      stale = !!consent?.agreed && ticket !== consentTicket;
+      if (stale) return;
       // A settings round trip must not revive a result from its earlier revision.
-      const patch = { settings: next, ...(msg.consentShown === true ? { consentShown: true } : {}) };
+      const patch = { settings: next };
+      // Builds before 0.16.2 read only consentShown. Keeping it in step lets a rollback honour a stop.
+      if (consent) Object.assign(patch, { [CONSENT_KEY]: consent, consentShown: consent.agreed });
       // An old profile may still hold its key inside settings. Keep it until the
       // explicit removal path, even when this browser cannot isolate storage.
       if (worker.keyIsolationUnavailable && typeof saved.settings?.apiKey === 'string' &&
@@ -166,8 +207,9 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       const reading = ({ desiredRetention, guessFirst, ...rest }) => JSON.stringify(rest);
       const before = cleanSettings(saved.settings);
       const keyChanged = forceKeyRotation || (Object.hasOwn(patch, 'apiKey') && patch.apiKey !== saved.apiKey);
-      if (reading(next) === reading(before) && !keyChanged) {
-        if (JSON.stringify(next) !== JSON.stringify(before) || msg.consentShown === true) await store.set(patch);
+      // An answer always starts a new epoch, so stopping and agreeing again cannot revive an earlier result.
+      if (reading(next) === reading(before) && !keyChanged && !consent) {
+        if (JSON.stringify(next) !== JSON.stringify(before)) await store.set(patch);
       } else {
         patch.epoch = crypto.randomUUID();
         if (forceKeyRotation || Object.hasOwn(patch, 'apiKey') && patch.apiKey !== saved.apiKey) {
@@ -180,13 +222,30 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
         }
         await store.set(patch);
       }
+      // The stored answer now speaks for itself, unless a newer one is still waiting for the lock.
+      if (consent && ticket === consentTicket) worker.withdrawal = null;
     });
+    if (keptOff) return { ok: true, keptOff };
+    if (stale) return { ok: false, stale };
     await broadcast();
     return { ok: true };
   }
 
+  // From the welcome page only (router.js). Agreeing also sets the site policy named on the button. Stopping, or
+  // "not now", changes nothing else: the key, site choices, Chrome grants and learning data all stay.
+  // Agreeing to all sites takes two messages, because Chrome must allow it first. `prompt: 'open'` is the press: it
+  // returns a ticket and records nothing. `prompt: 'allowed'` is the answer, and must bring the current ticket back.
+  // No other shape of this message agrees to all sites. A no, or a yes to chosen sites, counts as it arrives.
+  async function geminiConsent({ agreed, disclosure, newSitesEnabled, prompt, ticket }) {
+    if (typeof agreed !== 'boolean' || agreed && (disclosure !== DISCLOSURE || typeof newSitesEnabled !== 'boolean'))
+      throw new Error('Reload the welcome page and choose again');
+    if (agreed && prompt === 'open') return { ok: true, ticket: consentTicket };
+    if (agreed && newSitesEnabled && !(prompt === 'allowed' && ticket === consentTicket)) return { ok: false, stale: true };
+    return save(agreed ? { settings: { newSitesEnabled } } : {}, { consent: consentRecord(agreed) });
+  }
+
   async function removeKey() {
-    await save({ apiKey: '' }, true); // the key-change path rotates both epochs and clears all diagnostics
+    await save({ apiKey: '' }, { forceKeyRotation: true }); // the key-change path rotates both epochs and clears all diagnostics
     return { ok: true };
   }
 
@@ -221,10 +280,13 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
 
   async function testKey() {
     if (worker.keyIsolationUnavailable) return { ok: false, category: 'key_isolation_unavailable' };
+    const withdrawalsAtStart = withdrawals;
+    if (!consented(await store.get(CONSENT_KEY))) return { ok: false, category: 'consent_required' };
     return modelCall(async () => {
       const settingsGeneration = worker.settingsGeneration;
-      const before = await store.get(['apiKey', 'keyEpoch', 'settings', QUOTA_STATE_KEY, STATUS_KEY]);
-      if ((await store.get('consentShown')).consentShown === false) return { ok: false, category: 'consent_required' };
+      const before = await store.get(['apiKey', 'keyEpoch', 'settings', QUOTA_STATE_KEY, STATUS_KEY, CONSENT_KEY]);
+      if (!consented(before)) return { ok: false, category: 'consent_required' };
+      if (withdrawalsAtStart !== withdrawals) return { ok: false, category: 'changed' };
       if (!before.apiKey) return { ok: false, category: 'no_key' };
       const epoch = before.keyEpoch || '';
       if ((epoch && worker.keyRejectedEpoch === epoch) || rejectedForEpoch(before[STATUS_KEY], epoch))
@@ -239,13 +301,13 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       try {
         // The locked boundary prevents a key change between the final check, call count, and dispatch.
         ({ response } = await locked(async () => {
-          const current = await store.get(['apiKey', 'keyEpoch', 'settings', 'consentShown']);
-          if (current.consentShown === false) return { response: 'consent' };
+          const current = await store.get(['apiKey', 'keyEpoch', 'settings', CONSENT_KEY]);
+          if (!consented(current)) return { response: 'consent' };
           if (worker.settingsGeneration !== settingsGeneration || current.keyEpoch !== epoch || current.apiKey !== before.apiKey ||
               cleanSettings(current.settings).model !== model) return { response: null };
           if (await callsToday(chromeStorage) >= DAILY_MODEL_CALLS) return { response: 'budget' };
           await countCall(chromeStorage);
-          if (worker.settingsGeneration !== settingsGeneration) return { response: null };
+          if (worker.settingsGeneration !== settingsGeneration) return { response: null }; // a stop bumps this too
           const url = `${API_BASE}${model}:generateContent`;
           let request;
           try {
@@ -293,8 +355,7 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
 
   async function status() {
     const config = await context();
-    const data = await store.get(['apiKey', 'settings', 'keyEpoch', STATUS_KEY, QUOTA_STATE_KEY, PACKS_KEY, 'consentShown',
-      RELOADED_KEY]);
+    const data = await store.get(['apiKey', 'settings', 'keyEpoch', STATUS_KEY, QUOTA_STATE_KEY, PACKS_KEY, RELOADED_KEY]);
     const { state } = await reviewState(config);
     const modelStatus = visibleModelStatus(data[STATUS_KEY], data[QUOTA_STATE_KEY], data.keyEpoch,
       safeModelStatus(data[STATUS_KEY])?.category === 'local_budget' &&
@@ -302,7 +363,7 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
     return { config: publicContext(config), words: config.words.length,
       languages: ['es', GUARANI_STARTER, ...Object.keys(cleanPacks(data[PACKS_KEY]))].map((code) =>
         ({ code, name: languageName(code), experimental: !bundledLanguage(code) })),
-      pastedKey: !!(data.apiKey || data.settings?.apiKey), consentShown: data.consentShown !== false,
+      pastedKey: !!(data.apiKey || data.settings?.apiKey),
       modelStatus: worker.keyIsolationUnavailable ? { category: 'key_isolation_unavailable' } : modelStatus,
       budgetWarning: laterDay(futureBudgetDay(state.learning, localDay()),
         futureBudgetDay(personalReview(config).state.learning, localDay())),
@@ -310,5 +371,5 @@ export function createSettingsHandlers({ store, cache, locked, modelCall, worker
       update: await checkUpdate(),
       readingUpdated: selfUpdating() && data[RELOADED_KEY] === chrome.runtime.getManifest().version };
   }
-  return { clearCache, addLanguage, removeLanguage, save, removeKey, testKey, status, placement };
+  return { clearCache, addLanguage, removeLanguage, save, geminiConsent, removeKey, testKey, status, placement };
 }

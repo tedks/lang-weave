@@ -86,7 +86,7 @@ try {
     // Plain reading path: a new profile starts with gradual on (FRESH_INSTALL_SETTINGS); gradual.mjs covers that.
     const { settings } = await chrome.storage.local.get('settings');
     if (!settings) throw new Error('worker never wrote its startup settings');
-    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-smoke-key', consentShown: true });
+    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-smoke-key', geminiConsent: { disclosure: 1, agreed: true } });
   });
   const html = `<!doctype html><html lang="en"><head><title>Spanish smoke fixture</title></head><body><main>
     <p id="reading">We read books and enjoy quiet evenings every week.</p>
@@ -125,15 +125,27 @@ try {
   const callsBeforeTitle = await worker.evaluate(() => globalThis.smokeCalls.length);
   await page.evaluate(() => { document.title = 'Bank robbery investigation';
     const p = document.createElement('p'); p.id = 'title-neutral';
-    p.textContent = 'We read books and enjoy quiet evenings every week.';
-    document.querySelector('main').append(p); });
+    p.textContent = 'We walked along the river bank and watched the birds together.';
+    const sensitive = document.createElement('p');
+    sensitive.id = 'bank-account';
+    sensitive.textContent = 'The bank account was closed and the letter arrived yesterday.';
+    const crash = document.createElement('p');
+    crash.id = 'crash';
+    crash.textContent = 'The plane crash was reported and the airport closed yesterday.';
+    document.querySelector('main').append(p, sensitive, crash); });
   await page.waitForFunction(() => document.querySelectorAll('.fw-word').length === 0);
   await page.waitForTimeout(800);
   assert.equal(await page.locator('#title-neutral .fw-word').count(), 0);
   assert.equal(await worker.evaluate(() => globalThis.smokeCalls.length), callsBeforeTitle);
-  await page.evaluate(() => { document.title = 'Spanish smoke fixture'; });
+  await page.evaluate(() => { document.title = 'A report about a river bank'; });
   await page.locator('#reading .fw-word').waitFor();
   await page.locator('#title-neutral .fw-word').waitFor();
+  const afterTitle = await worker.evaluate(() => globalThis.smokeCalls);
+  assert.ok(afterTitle.some((text) => text.includes('along the river bank')));
+  assert.ok(afterTitle.every((text) => !text.includes('bank account')));
+  assert.ok(afterTitle.every((text) => !text.includes('plane crash')));
+  assert.equal(await page.locator('#bank-account .fw-word, #crash .fw-word').count(), 0);
+  console.log('PASS: a river bank title resumes reading while account details stay local.');
   const mail = await context.newPage();
   await mail.goto('https://mail.google.com/mail/u/0/');
   // The popup's resolved configuration confirms the real site gate, then allow discovery/debounce to settle.
@@ -182,7 +194,7 @@ try {
   await words.locator('#count').getByText('233 words').waitFor(); // the full pack, nothing started
   assert.equal(await words.locator('#headline').textContent(), 'No words verified yet');
   assert.equal(await popup.locator('h1').textContent(), 'Lang Weave');
-  assert.match(await popup.locator('#operation').textContent(), /^(On|Off on this site)$/);
+  assert.match(await popup.locator('#operation').textContent(), /^(On$|Off on this site\.)/);
   assert.equal(await popup.locator('#primary').textContent(), 'Add words');
   const [review] = await Promise.all([context.waitForEvent('page'), popup.locator('#primary').click()]);
   await review.waitForLoadState();
@@ -213,7 +225,7 @@ try {
   assert.equal(savedReview.cards.y.interval, 1);
   assert.equal(savedReview.cards.y.reviews, 1);
   assert.equal(savedReview.cards.pero.interval, 1); // rated Hard with the 2 key
-  assert.equal(await worker.evaluate(() => globalThis.smokeCalls.length), calls.length); // review never calls Gemini
+  assert.equal(await worker.evaluate(() => globalThis.smokeCalls.length), afterTitle.length); // review never calls Gemini
   await options.getByText('Add a language').click();
   await options.locator('#newLanguage').fill('fr');
   await options.locator('#addLanguage').click();

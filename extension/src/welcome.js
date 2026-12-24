@@ -1,4 +1,6 @@
 import { localize, t } from './i18n.js';
+import { CONSENT_KEY, DISCLOSURE, consentState } from './consent.js';
+import { newSitesDefault } from './settings.js';
 import { declaredMatches } from './sites.js';
 import { mountPlacement } from './placement-page.js';
 import { mountWelcomeDemo } from './welcome-demo.js';
@@ -6,6 +8,14 @@ import { mountWelcomeDemo } from './welcome-demo.js';
 export function chooseSitePolicy(all, { request, save }) {
   // request() must be the first action on the all-sites click to retain Chrome's user gesture.
   return all ? request().then((granted) => granted ? save(true) : false) : save(false);
+}
+
+// The stored answer in words.
+function answerText({ [CONSENT_KEY]: record, settings }) {
+  const state = consentState(record);
+  if (state === 'declined') return t('welcome_answer_local');
+  if (state === 'undecided') return t('welcome_answer_none');
+  return settings?.newSitesEnabled === true ? t('welcome_answer_all') : t('welcome_answer_only');
 }
 
 export const suggestX = () => !declaredMatches().includes('https://x.com/*');
@@ -24,33 +34,106 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
   void mountWelcomeDemo(document.getElementById('demo'), document.getElementById('demoLanguage'));
 
   const status = document.getElementById('choiceStatus');
-  const buttons = [document.getElementById('onlySites'), document.getElementById('allSites')];
-  const choose = async (all) => {
-    buttons.forEach((button) => { button.disabled = true; });
-    status.textContent = '';
-    try {
-      const saved = await chooseSitePolicy(all, {
-        request: () => chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] }),
-        save: async (enabled) => {
-          const result = await chrome.runtime.sendMessage({ type: 'save', settings: { newSitesEnabled: enabled }, consentShown: true });
-          if (!result?.ok) throw new Error(result?.error || t('welcome_error_save'));
-          return true;
-        },
-      });
-      status.textContent = saved ? (all ? t('welcome_chose_all') : t('welcome_chose_only'))
-        : t('welcome_all_denied');
-    } catch (error) { status.textContent = error.message || t('welcome_error_save'); }
-    finally { buttons.forEach((button) => { button.disabled = false; }); }
+  const again = document.getElementById('askAgain');
+  let reads = 0;
+  // The line under the buttons is read back from storage, so it never claims more than was saved. `news` is why
+  // the last press did not change it, if it did not.
+  const showAnswer = async (news = '') => {
+    const read = ++reads;
+    let stored = null;
+    try { stored = await chrome.storage.local.get([CONSENT_KEY, 'consentShown', 'settings']); }
+    catch { /* report the press alone */ }
+    if (read !== reads) return; // a newer answer is being shown
+    // Only a new profile starts with consentShown off. Anyone else was reading under an earlier explanation.
+    again.hidden = !stored || consentState(stored[CONSENT_KEY]) !== 'undecided' || stored.consentShown === false;
+    const text = [news, stored ? answerText(stored) : ''].filter(Boolean).join(' ');
+    if (status.textContent !== text) status.textContent = text;
   };
-  buttons[0].addEventListener('click', () => { void choose(false); });
-  buttons[1].addEventListener('click', () => { void choose(true); });
+  const answer = async (act) => {
+    status.textContent = '';
+    let news = '';
+    try {
+      const outcome = await act();
+      if (!outcome) news = t('welcome_all_denied');
+      else if (outcome.stale) news = t('welcome_answer_stale');
+    } catch { news = t('welcome_error_save'); }
+    await showAnswer(news);
+  };
+  const send = async (choice) => {
+    const result = await chrome.runtime.sendMessage({ type: 'geminiConsent', disclosure: DISCLOSURE, ...choice });
+    if (!result?.ok && !result?.stale) throw new Error(result?.error);
+    return result;
+  };
+  // The buttons are never disabled: that would drop a keyboard reader's focus. A repeated yes while Chrome's
+  // prompt is open does nothing. A no is always sent.
+  let agreeing = false;
+  const agree = async (all) => {
+    if (agreeing) return;
+    agreeing = true;
+    let waited = {};
+    try {
+      await answer(() => chooseSitePolicy(all, {
+        // Chrome's prompt can stay open for minutes. Both calls leave in the press itself, and neither waits for the
+        // other. The ticket then shows the worker whether anything was answered meanwhile, here or in another tab.
+        request: async () => {
+          const [granted, { ticket }] = await Promise.all([
+            chrome.permissions.request({ origins: ['http://*/*', 'https://*/*'] }),
+            send({ agreed: true, newSitesEnabled: true, prompt: 'open' }),
+          ]);
+          waited = { prompt: 'allowed', ticket };
+          return granted;
+        },
+        save: (newSitesEnabled) => send({ agreed: true, newSitesEnabled, ...waited }),
+      }));
+    } finally { agreeing = false; }
+  };
+  document.getElementById('onlySites').addEventListener('click', () => { void agree(false); });
+  document.getElementById('allSites').addEventListener('click', () => { void agree(true); });
+  document.getElementById('localOnly').addEventListener('click', () => { void answer(() => send({ agreed: false })); });
+  chrome.storage.onChanged.addListener((changes, area) => { // another tab's answer, or a site policy set in Settings
+    if (area === 'local' && (Object.hasOwn(changes, CONSENT_KEY) || Object.hasOwn(changes, 'settings'))) void showAnswer();
+  });
+  void showAnswer().then(() => {
+    if (again.hidden) return;
+    // This reader is here to answer, so start at the explanation rather than the sample above it.
+    document.getElementById('privacyHeading').scrollIntoView();
+    again.focus({ preventScroll: true });
+  });
   if (suggestX()) {
     const suggestion = document.getElementById('suggestX');
     const allow = document.getElementById('allowX');
     const xStatus = document.getElementById('xStatus');
-    suggestion.hidden = false;
+    let revision = 0;
+    let feedback = '';
+    const refresh = async () => {
+      const current = ++revision;
+      try {
+        const [{ settings = {} }, granted] = await Promise.all([
+          chrome.storage.local.get('settings'), chrome.permissions.contains({ origins: ['https://x.com/*'] }),
+        ]);
+        if (current !== revision) return;
+        const override = settings?.siteOverrides?.['x.com'];
+        const enabled = override ?? newSitesDefault(settings ?? {});
+        suggestion.hidden = override === false || (granted && enabled);
+        // Render the current choice even if a delayed reply describes an earlier save.
+        const text = override === false ? t('welcome_x_off') :
+          granted && enabled ? t('welcome_x_allowed') : feedback;
+        if (xStatus.textContent !== text) xStatus.textContent = text;
+      } catch {
+        if (current !== revision) return;
+        suggestion.hidden = true;
+        if (xStatus.textContent !== feedback) xStatus.textContent = feedback;
+      }
+    };
+    void refresh();
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.settings) void refresh();
+    });
+    chrome.permissions.onAdded.addListener(refresh);
+    chrome.permissions.onRemoved.addListener(refresh);
     allow.addEventListener('click', () => {
       allow.disabled = true;
+      feedback = '';
       xStatus.textContent = '';
       void allowSuggestedX({
         request: () => chrome.permissions.request({ origins: ['https://x.com/*'] }),
@@ -59,9 +142,9 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
           if (!result?.ok) throw new Error(result?.error || t('welcome_error_x'));
           return true;
         },
-      }).then((saved) => { xStatus.textContent = saved ? t('welcome_x_allowed') : t('welcome_x_denied'); })
-        .catch((error) => { xStatus.textContent = error.message || t('welcome_error_x'); })
-        .finally(() => { allow.disabled = false; });
+      }).then((saved) => { feedback = saved ? '' : t('welcome_x_denied'); })
+        .catch((error) => { feedback = error.message || t('welcome_error_x'); })
+        .finally(async () => { await refresh(); allow.disabled = false; });
     });
   }
   document.getElementById('openSettings').addEventListener('click', () => { void chrome.runtime.openOptionsPage(); });
