@@ -173,6 +173,13 @@ sent until the reader agrees on the welcome page that the update opens. A second
 transition changes only the fixture manifest version to exercise two generations
 of the candidate source.
 
+Run the same gate again with the public `lang-weave-0.16.1.zip` as
+`LANG_WEAVE_PRIOR_ZIP`. Its pinned digest selects the installed-generation
+case. After upgrading in place and renewing permission to use Gemini, choose
+local-only mode and roll back to the original bytes. The test checks the
+unsaved form, grants, placement, review and refusal, then reloads the
+synthetic page with the fake key still present and expects no model requests.
+
 The `//:legacy_gloss_upgrade_test` gate exercises Chrome's native unpacked
 load and reload in one disposable profile and extension path. Pass the same
 candidate ZIP, Chromium, X11, xdotool and xclip settings as the reading reload gate and set

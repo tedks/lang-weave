@@ -26,12 +26,16 @@ const manifestPath = (dir) => join(dir, 'manifest.json');
 const manifest = async (dir) => JSON.parse(await readFile(manifestPath(dir), 'utf8'));
 let browser;
 try {
-  assert.equal(createHash('sha256').update(await readFile(LANG_WEAVE_PRIOR_ZIP)).digest('hex'),
-    '9bae4663e170f25d640840aefeb8b2b1551243092fc5f3f03a5f191a3eb268d6', 'public 0.15.2 asset bytes');
+  const digest = createHash('sha256').update(await readFile(LANG_WEAVE_PRIOR_ZIP)).digest('hex');
+  const baseline = new Map([
+    ['9bae4663e170f25d640840aefeb8b2b1551243092fc5f3f03a5f191a3eb268d6', '0.15.2'],
+    ['831ad2964235fea8325eb6c5765f83ffc2286fba55f8d5c74bfbae0cb2a450ff', '0.16.1'],
+  ]).get(digest);
+  assert.ok(baseline, 'expected the public 0.15.2 or 0.16.1 ZIP');
   execFileSync('python3', ['-m', 'zipfile', '-e', LANG_WEAVE_PRIOR_ZIP, managed]);
   const outgoing = await manifest(managed);
   const candidate = await manifest(LANG_WEAVE_WELCOME_EXTENSION);
-  assert.equal(outgoing.version, '0.15.2', 'the historical baseline is the public 0.15.2 beta');
+  assert.equal(outgoing.version, baseline);
   const candidateParts = candidate.version.split('.').map(Number);
   const nextVersion = [...candidateParts.slice(0, -1), candidateParts.at(-1) + 1].join('.');
   const next = join(scratch, 'next');
@@ -191,9 +195,9 @@ try {
     return current.tabId;
   }
 
-  // 0.15.2 saved a site choice under a shorter explanation. The update opens the welcome page behind the current
+  // Both earlier releases saved a site choice under a shorter explanation. The update opens the welcome page behind the current
   // tab. Local capture returns on the open page while Gemini waits for a new answer. The all-sites
-  // grant from 0.15.2 is still in place, so agreeing needs no second Chrome prompt.
+  // grant from the outgoing version is still in place, so agreeing needs no second Chrome prompt.
   const askedTab = () => browser.pages().find((tab) => tab !== welcome && tab.url() === extensionPage('welcome'));
   await upgrade(LANG_WEAVE_WELCOME_EXTENSION, candidate.version, async () => {
     const asked = await until(askedTab, Boolean, 'the update to open the welcome page');
@@ -207,61 +211,93 @@ try {
     await asked.close();
     await page.bringToFront();
   });
-  assert.equal(await page.evaluate(() => outgoingWord === document.querySelector('#story .fw-word')), true);
-  await page.evaluate((text) => {
-    const p = document.createElement('p');
-    p.id = 'fresh';
-    p.textContent = text;
-    document.querySelector('main').append(p);
-  }, fresh);
-  await flip(page.locator('#fresh .fw-word'));
-  assert.equal(await word.count(), 1);
-  const sent = await worker.evaluate(() => JSON.stringify(globalThis.readingFixture));
-  assert.match(sent, /They paint pictures and talk/);
-  assert.doesNotMatch(sent, /forged source|We read books/);
-  // The old word alone must trigger the hint, including without the auto-update marker.
-  await page.evaluate(() => forged.remove());
-  await worker.evaluate(() => chrome.storage.local.remove('reloadedFor'));
-  const popup = await openPopup();
-  await popup.locator('#readingReload').getByText(/refresh this page when you’re ready/).waitFor();
-  await popup.close();
-  await word.click();
-  const historicalFace = await word.textContent();
-  await word.click();
-  assert.equal(await word.textContent(), historicalFace, 'the new world does not take over an old wrapper');
-  console.log(`PASS: public ${outgoing.version} → ${candidate.version}. The document, form, learning state and grants survived. Fresh text weaves once and the popup offers recovery for historical words.`);
+  if (baseline === '0.16.1') {
+    assert.equal(await page.evaluate(() => outgoingWord.isConnected), false);
+    await flip(word);
+    assert.equal(await word.count(), 1);
+    console.log(`PASS: ${baseline} → ${candidate.version}. Same document, form, grants, review and placement. Renewed consent restored reading.`);
+    // A downgrade can still see the reader's key and host grants. The old
+    // boolean must mirror a refusal even though the old reader knows no disclosure version.
+    const choice = await browser.newPage();
+    await choice.goto(extensionPage('welcome'));
+    await choice.locator('#localOnly').click();
+    await until(() => worker.evaluate(async () => chrome.storage.local.get(['consentShown', 'geminiConsent'])),
+      (state) => state.consentShown === false && state.geminiConsent?.agreed === false, 'a durable refusal');
+    await choice.close();
+    await word.waitFor({ state: 'detached' });
+    await worker.evaluate(() => chrome.alarms.create('updates', { delayInMinutes: 0.5, periodInMinutes: 30 }));
+    await rename(managed, join(scratch, 'candidate'));
+    await rename(join(scratch, `before-${candidate.version}`), managed);
+    await expectInstalled(manager, extensionId, managed, baseline, 80000);
+    worker = await readyWorker(browser, extensionId, baseline);
+    await mockProvider();
+    assert.equal(await draft.inputValue(), `unsaved at ${candidate.version}`);
+    assert.deepEqual(await worker.evaluate(() => chrome.permissions.getAll()), grants);
+    assert.deepEqual(await saved(), beforeStorage);
+    assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('consentShown')).consentShown), false);
+    await page.reload();
+    await until(documentWorld, (world) => world.live, 'local capture on the rolled-back version');
+    await sleep(1500);
+    assert.equal(await story.textContent(), sentence);
+    assert.deepEqual(await worker.evaluate(() => globalThis.readingFixture), []);
+    console.log(`PASS: ${candidate.version} → ${baseline}. Refusal survived rollback and reload with grants, placement and review intact.`);
+  } else {
+    assert.equal(await page.evaluate(() => outgoingWord === document.querySelector('#story .fw-word')), true);
+    await page.evaluate((text) => {
+      const p = document.createElement('p');
+      p.id = 'fresh';
+      p.textContent = text;
+      document.querySelector('main').append(p);
+    }, fresh);
+    await flip(page.locator('#fresh .fw-word'));
+    assert.equal(await word.count(), 1);
+    const sent = await worker.evaluate(() => JSON.stringify(globalThis.readingFixture));
+    assert.match(sent, /They paint pictures and talk/);
+    assert.doesNotMatch(sent, /forged source|We read books/);
+    // The old word alone must trigger the hint, including without the auto-update marker.
+    await page.evaluate(() => forged.remove());
+    await worker.evaluate(() => chrome.storage.local.remove('reloadedFor'));
+    const popup = await openPopup();
+    await popup.locator('#readingReload').getByText(/refresh this page when you’re ready/).waitFor();
+    await popup.close();
+    await word.click();
+    const historicalFace = await word.textContent();
+    await word.click();
+    assert.equal(await word.textContent(), historicalFace, 'the new world does not take over an old wrapper');
+    console.log(`PASS: public ${outgoing.version} → ${candidate.version}. The document, form, learning state and grants survived. Fresh text weaves once and the popup offers recovery for historical words.`);
 
-  // Explicit learner recovery, in the disposable fixture only.
-  await page.reload();
-  await flip(word);
-  await upgrade(next, nextVersion);
-  assert.equal(askedTab(), undefined, 'an update that changes nothing in the explanation does not ask again');
-  assert.equal(await page.evaluate(() => outgoingWord.isConnected), false);
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.reloadTestRetired), 'true',
-    'the outgoing world restored the word while its runtime was still valid');
-  await flip(word);
-  assert.equal(await word.count(), 1);
-  const recovered = await openPopup();
-  assert.deepEqual(await recovered.evaluate(async () => {
-    const [readingTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    return chrome.tabs.sendMessage(readingTab.id, { type: 'readingReloadHint' }, { frameId: 0 });
-  }), { ambiguous: false });
-  await recovered.close();
-  console.log(`PASS: ${candidate.version} → ${nextVersion} (same source, fixture manifest version). The old owned wrapper is gone, the same page weaves again, and existing edits and approvals survived.`);
+    // Explicit learner recovery, in the disposable fixture only.
+    await page.reload();
+    await flip(word);
+    await upgrade(next, nextVersion);
+    assert.equal(askedTab(), undefined, 'an update that changes nothing in the explanation does not ask again');
+    assert.equal(await page.evaluate(() => outgoingWord.isConnected), false);
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.reloadTestRetired), 'true',
+      'the outgoing world restored the word while its runtime was still valid');
+    await flip(word);
+    assert.equal(await word.count(), 1);
+    const recovered = await openPopup();
+    assert.deepEqual(await recovered.evaluate(async () => {
+      const [readingTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return chrome.tabs.sendMessage(readingTab.id, { type: 'readingReloadHint' }, { frameId: 0 });
+    }), { ambiguous: false });
+    await recovered.close();
+    console.log(`PASS: ${candidate.version} → ${nextVersion} (same source, fixture manifest version). The old owned wrapper is gone, the same page weaves again, and existing edits and approvals survived.`);
 
-  const controls = await openPopup();
-  await controls.locator('#enabled').uncheck();
-  await word.waitFor({ state: 'detached' });
-  assert.equal(await story.textContent(), sentence);
-  await controls.locator('#enabled').check();
-  await flip(word);
-  assert.equal(await controls.evaluate(() => chrome.permissions.remove({ origins: ['http://*/*', 'https://*/*'] })), true);
-  await word.waitFor({ state: 'detached' });
-  assert.equal(await story.textContent(), sentence);
-  assert.equal(await draft.inputValue(), `unsaved at ${nextVersion}`);
-  assert.equal(await page.evaluate(() => forged.isConnected && forged.textContent === 'site-owned'), true);
-  assert.equal((await saved()).learningRetrievals.retrievals.length, 1);
-  console.log('PASS: the actual pause switch and Chrome permission revocation restore English without navigating or rating.');
+    const controls = await openPopup();
+    await controls.locator('#enabled').uncheck();
+    await word.waitFor({ state: 'detached' });
+    assert.equal(await story.textContent(), sentence);
+    await controls.locator('#enabled').check();
+    await flip(word);
+    assert.equal(await controls.evaluate(() => chrome.permissions.remove({ origins: ['http://*/*', 'https://*/*'] })), true);
+    await word.waitFor({ state: 'detached' });
+    assert.equal(await story.textContent(), sentence);
+    assert.equal(await draft.inputValue(), `unsaved at ${nextVersion}`);
+    assert.equal(await page.evaluate(() => forged.isConnected && forged.textContent === 'site-owned'), true);
+    assert.equal((await saved()).learningRetrievals.retrievals.length, 1);
+    console.log('PASS: the actual pause switch and Chrome permission revocation restore English without navigating or rating.');
+  }
 } finally {
   try { await browser?.close(); } finally { await rm(scratch, { recursive: true, force: true }); }
 }
