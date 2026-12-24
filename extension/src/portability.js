@@ -2,6 +2,7 @@
 import { bundledLanguage, GUARANI_STARTER } from './language-name.js';
 import { GUARANI_PACK } from './guarani.js';
 import { cleanPack, MAX_PACKS } from './languages.js';
+import { CONSENT_KEY } from './consent.js';
 import { MEASUREMENTS_SKIPPED_KEY } from './measurement-skips.js';
 import { cleanPersonal, validForm, validLanguage, MAX_PERSONAL } from './personal.js';
 import { wordsForLevel } from './levels.js';
@@ -39,7 +40,7 @@ const LOG_FIELDS = ['retrievals', 'exposures'];
 // counts unverified log entries dropped under the CTO's ruling B.
 const mode = (source, schema) => ({ source, schema, omitted: { retrievals: 0, exposures: 0 } });
 const DIRECT_KEYS = new Set(['settings', 'languagePacks', 'personalVocabularyV1', ...LEARNING_SUFFIXES]);
-const NON_LEARNING_KEYS = new Set(['apiKey', 'epoch', 'keyEpoch', 'modelCalls', 'modelStatus', 'consentShown',
+const NON_LEARNING_KEYS = new Set(['apiKey', 'epoch', 'keyEpoch', 'modelCalls', 'modelStatus', 'consentShown', CONSENT_KEY,
   'quotaState', 'reloadedFor', 'spanishPlacement', MEASUREMENTS_SKIPPED_KEY, IMPORT_JOURNAL_KEY, IMPORT_RECEIPT_KEY]);
 const VERSION = /^[0-9a-f]{16}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,7 +50,7 @@ const MAX_SCOPES = 80;
 const MAX_CARDS = 5000;
 const SETTINGS_FIELDS = ['enabled', 'model', 'levelOverride', 'language', 'gradual',
   'newWordsPerDay', 'density', 'inlineRecall', 'newSitesEnabled', 'siteOverrides', 'apiKey', 'desiredRetention',
-  'guessFirst'];
+  'guessFirst', 'pageDiscovery'];
 
 function fail(reason) { throw new Error(`Learning backup: ${reason}`); }
 function object(value, name) {

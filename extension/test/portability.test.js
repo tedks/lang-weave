@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { createBackup, parseBackup, learningPatch, targetFresh, backupPreview, MAX_BACKUP_BYTES } from '../src/portability.js';
 import { hashKey } from '../src/hash.js';
@@ -59,13 +60,16 @@ test('site-consent marker stays local and does not block backup export or fresh 
   for (const consentShown of [false, true]) {
     const { source } = baseline();
     source.consentShown = consentShown;
+    source.geminiConsent = consentRecord(consentShown);
     const json = createBackup(source, '0.12.9');
     expect(json).not.toContain('consentShown');
+    expect(json).not.toContain('geminiConsent');
     for (const newSitesEnabled of [false, true]) {
-      const target = { settings: { enabled: true, newSitesEnabled }, consentShown: true };
+      const target = { settings: { enabled: true, newSitesEnabled }, consentShown: true, geminiConsent: consentRecord(true) };
       expect(targetFresh(target)).toBe(true);
       const patch = learningPatch(parseBackup(json), target.settings);
       expect(patch.consentShown).toBeUndefined();
+      expect(patch.geminiConsent).toBeUndefined();
       expect(patch.settings.newSitesEnabled).toBe(newSitesEnabled);
     }
   }

@@ -1,12 +1,13 @@
 // One decision order for the popup's state line and the per-tab badge.
-// This is display state only; reading.js still owns every consent recheck.
+// This is display state only; the worker still rechecks consent before every request.
 import { siteEnabled, hasSiteAccess, offByDefault } from './settings.js';
 import { safeModelStatus } from './quota-status.js';
 
-export function readingState(config, url, modelStatus, consentShown = true) {
+export function readingState(config, url, modelStatus) {
   const settings = config.settings;
-  if (!settings.enabled || config.paused) return 'paused';
-  if (consentShown === false) return 'needs_setup';
+  if (!settings.enabled) return 'paused';
+  if (config.consent === 'declined') return 'local_only';
+  if (config.consent !== 'agreed') return 'needs_setup';
   if (!config.hasKey) return 'needs_key';
   if (typeof url !== 'string') return 'unavailable'; // Chrome withholds URLs without a host grant or activeTab gesture
   let host;

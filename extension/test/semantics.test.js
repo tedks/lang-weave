@@ -38,9 +38,10 @@ describe('semantic source protections', () => {
     const possessive = "We heard 'tis about James' work and left.";
     expect(kept(possessive, 'about', 'sobre', '', [W('sobre', 'about')])).toHaveLength(1);
     expect(quotedRanges(possessive)).toEqual([]);
-    expect(quotedRanges("We heard 'tis about the kids' toys. Then 'word' came next.")
-      .map(([a, b]) => "We heard 'tis about the kids' toys. Then 'word' came next.".slice(a, b)).at(-1))
-      .toBe("'word'");
+    // A lowercase plural possessive cannot be told from a closing mark, so the elision stays protected up to it.
+    // The later quote keeps its own exact range.
+    const plural = "We heard 'tis about the kids' toys. Then 'word' came next.";
+    expect(quotedRanges(plural).map(([a, b]) => plural.slice(a, b))).toEqual(["'tis about the kids'", "'word'"]);
     expect(quotedRanges("We quoted 'cause it matters'.")
       .map(([a, b]) => "We quoted 'cause it matters'.".slice(a, b)))
       .toEqual(["'cause it matters'"]);
@@ -64,6 +65,39 @@ describe('semantic source protections', () => {
     const ok = [W('vale', 'okay')];
     expect(kept('OK, we agree.', 'OK', 'vale', '', ok)).toHaveLength(1);
     expect(kept('We said OK today.', 'OK', 'vale', '', ok)).toHaveLength(1);
+  });
+
+  test('a capital after Jr., Sr., Lt., Capt., Mt. or vs. is name-like; lowercase words and sentence casing are unchanged', () => {
+    const list = [W('parque', 'park'), W('cocinar', 'to cook'), W('esperanza', 'hope'), W('comida', 'food'),
+      W('día', 'day'), W('rosa', 'rose'), W('perros', 'dogs'), W('ahora', 'now')];
+    for (const [text, o, f] of [
+      ['We met Lt. Park yesterday.', 'Park', 'parque'],
+      ['We met Capt. Cook yesterday.', 'Cook', 'cocinar'],
+      ['We climbed Mt. Hope yesterday.', 'Hope', 'esperanza'],
+      ['We watched Man vs. Food yesterday.', 'Food', 'comida'],
+      ['We honored Martin Luther King Jr. Day yesterday.', 'Day', 'día'],
+      ['We thanked Sr. Rose yesterday.', 'Rose', 'rosa'],
+    ]) {
+      expect(kept(text, o, f, '', list)).toEqual([]);
+      expect(applySwaps(root(text), [swap(o, f)])).toBe(0);
+    }
+    // The same list still places an ordinary word, and a lowercase word after "vs.".
+    expect(kept('We met at the park yesterday.', 'park', 'parque', '', list)).toHaveLength(1);
+    expect(kept('It was cats vs. dogs yesterday.', 'dogs', 'perros', '', list)).toHaveLength(1);
+    for (const [text, o, f] of [
+      ['We met Martin Luther King Jr. We walked home together.', 'walked', 'caminamos'],
+      ['We met Mr. Johnson Sr. She bought a book today.', 'bought', 'compró'],
+      ['We thanked Sr. Rose yesterday.', 'yesterday', 'ayer'],
+    ]) expect(kept(text, o, f, '', [W(f, o)])).toHaveLength(1);
+    // Only a whole abbreviation counts: "belt." and "dreamt." end ordinary sentences.
+    expect(kept('We bought a belt. Now we rest.', 'Now', 'ahora', '', list)).toHaveLength(1);
+    expect(kept('She dreamt. Now we rest.', 'Now', 'ahora', '', list)).toHaveLength(1);
+    // Jr. and Sr. can also end a sentence. The capital after them stays English rather than risk a name.
+    expect(kept('We met Martin Luther King Jr. Now we rest.', 'Now', 'ahora', '', list)).toEqual([]);
+    // Only the name guard reads these abbreviations: a sentence after Jr. still capitalizes its target.
+    const casing = root('We met King Jr. I think this works.');
+    expect(applySwaps(casing, [swap('I think', 'creo que')])).toBe(1);
+    expect(casing.textContent).toBe('We met King Jr. Creo que this works.');
   });
 
   test('fixed phrases and contexts block only their affected anchor', () => {

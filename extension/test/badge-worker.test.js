@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 
 test('worker refreshes tab-local badge on activation, URL, settings, grant, quota and NEW', async () => {
@@ -57,12 +58,12 @@ test('worker refreshes tab-local badge on activation, URL, settings, grant, quot
   };
   try {
     await import('../src/background.js?badge-worker');
-    await until(() => appearances.get(1)?.title === 'Finish setup in the welcome page');
+    await until(() => appearances.get(1)?.title === 'Reading is paused until you choose whether to use Gemini');
     fire('installed', { reason: 'install' });
     await until(() => createdTabs.length === 1);
     expect(createdTabs[0].url).toBe(extensionUrl('src/welcome.html'));
-    data.consentShown = true;
-    fire('storage', { consentShown: { newValue: true } }, 'local');
+    data.geminiConsent = consentRecord(true);
+    fire('storage', { geminiConsent: { newValue: data.geminiConsent } }, 'local');
     await until(() => appearances.get(1)?.title === 'Add your Gemini key');
     expect(appearances.get(1).title).toBe('Add your Gemini key');
     data.apiKey = 'synthetic-key';

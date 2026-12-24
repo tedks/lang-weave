@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { cleanPack } from '../src/languages.js';
 import { hashKey } from '../src/hash.js';
@@ -10,7 +11,7 @@ const words = (target) => Array.from({ length: 24 }, (_, i) => ({
 
 test('worker preserves Spanish on upgrade, isolates reviews and events, and rejects stale language results after restart', async () => {
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = {
+  const data = { geminiConsent: consentRecord(true),
     settings: { enabled: true, newSitesEnabled: true, levelOverride: 1 },
     apiKey: 'synthetic-key',
     languagePacks: { fr: cleanPack({ words: words('mot') }, 'fr'), ja: cleanPack({ words: words('語') }, 'ja') },
@@ -559,8 +560,9 @@ test('worker preserves Spanish on upgrade, isolates reviews and events, and reje
       items: [{ key: cachedAgainKey, text: cachedText }], title: 'Ordinary reading' }, page);
     await cachedTitleHeld;
     const queuedCachedOff = dispatch({ type: 'save', settings: { enabled: false } }, popup);
-    expect(await Promise.race([queuedCachedOff.then(() => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), 20))])).toBe(false);
+    // A subsequent config message runs independently of the held write lock.
+    // Wait for its response, then check the persisted state before releasing the title lookup.
+    expect((await dispatch({ type: 'config' }, page)).revision).toBe(allowedCachedAgain.revision);
     expect(data.settings.enabled).toBe(true);
     releaseTitleLookup();
     expect((await cachedBeforeOff).results[cachedAgainKey]).toEqual(cachedSwaps);
@@ -654,8 +656,9 @@ test('worker preserves Spanish on upgrade, isolates reviews and events, and reje
       items: [{ key: responseKey, text: otherText }], title: 'Ordinary reading' }, page);
     await finalTitleHeld;
     const offDuringTitle = dispatch({ type: 'save', settings: { enabled: false } }, popup);
-    expect(await Promise.race([offDuringTitle.then(() => true),
-      new Promise((resolve) => setTimeout(() => resolve(false), 20))])).toBe(false);
+    // A subsequent config message runs independently of the held write lock.
+    // Wait for its response, then check the persisted state before releasing the title lookup.
+    expect((await dispatch({ type: 'config' }, page)).revision).toBe(beforeFinalTitle.revision);
     expect(data.settings.enabled).toBe(true);
     releaseTitleLookup();
     expect((await pendingFinalTitle).results[responseKey]).toEqual([]);

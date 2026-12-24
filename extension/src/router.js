@@ -19,11 +19,12 @@ export function capturePageSender(sender) {
 const surface = (name, matches, messages) => Object.freeze({ name, matches, messages: Object.freeze(messages) });
 export const SURFACES = Object.freeze([
   surface('popup', (sender) => sender.url === chrome.runtime.getURL('src/popup.html'),
-    ['status', 'save', 'recoverBudget', 'progress', 'setReadingSite', 'openReview']),
+    ['status', 'save', 'recoverBudget', 'progress', 'setReadingSite', 'openReview', 'getDiscovery', 'keepDiscovery']),
   surface('options', (sender) => sender.url === chrome.runtime.getURL('src/options.html'),
     ['status', 'save', 'addLanguage', 'removeLanguage', 'clearCache', 'removeKey', 'testKey', 'progress', 'placement']),
+  // Only this page explains what Gemini receives, so only it may record the reader's answer.
   surface('welcome', (sender) => sender.url === chrome.runtime.getURL('src/welcome.html'),
-    ['save', 'placement']),
+    ['save', 'placement', 'geminiConsent']),
   // My words: read-only progress and the merged list, plus scope-guarded word actions.
   surface('words', (sender) => sender.url === chrome.runtime.getURL('src/words.html'),
     ['progress', 'wordsList', 'wordPractice', 'wordKnown', 'wordReset', 'personalArchive']),
@@ -34,7 +35,7 @@ export const SURFACES = Object.freeze([
       'personalArchive', 'personalIntroduce', 'personalExport']),
   surface('backup', backupSender, ['learningExport', 'learningPreview', 'learningImport']),
   surface('page', (sender) => sender.tab && /^https?:\/\//.test(sender.url || ''),
-    ['config', 'captureReady', 'swaps', 'event', 'inlineBegin', 'inlineReveal', 'inlineRate',
+    ['config', 'captureReady', 'discoveryGone', 'swaps', 'event', 'inlineBegin', 'inlineReveal', 'inlineRate',
       'introAck', 'introRelease', 'introRenew', 'guessBegin', 'guessAnswer']),
 ]);
 

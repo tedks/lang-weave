@@ -10,6 +10,9 @@ let status;
 let tab;
 let host = '';
 let primary = { page: 'review.html' };
+let discoveryToken;
+let keptId;
+let discoveryGeneration = 0;
 
 const send = async (msg) => {
   const res = await chrome.runtime.sendMessage(msg);
@@ -39,20 +42,75 @@ async function refresh() {
   $('week').textContent = progress ? `${weekLine(progress.practisedThisWeek)} · ${headline(progress.verifiedKnown)}` : '';
   primary = primaryAction(progress || status.review);
   $('primary').textContent = primary.label;
-  const state = readingState(c, tab?.url, status.modelStatus, status.consentShown);
-  $('openWelcome').textContent = status.consentShown === false ? t('popup_welcome_route') : t('popup_read_sample');
+  const state = readingState(c, tab?.url, status.modelStatus);
   $('operation').textContent = status.modelStatus?.category === 'key_isolation_unavailable'
     ? statusLabel(status.modelStatus)
     : state === 'paused' ? t('popup_state_off')
     : state === 'needs_setup' ? t('popup_state_needs_setup')
+    : state === 'local_only' ? t('popup_state_local_only')
     : state === 'needs_key' ? t('popup_state_needs_key')
     : ['site_off', 'sensitive'].includes(state) ? t('popup_state_site_off')
     : state === 'needs_site' ? t('popup_state_needs_site')
     : statusLabel(status.modelStatus) || t('popup_state_on');
+  await refreshDiscovery(c, access);
   $('readingReload').hidden = !(access && state !== 'paused' && siteOn(s, host) &&
     await chrome.tabs.sendMessage(tab.id, { type: 'readingReloadHint' }, { frameId: 0 })
       .then((reply) => reply?.ambiguous === true, () => status.readingUpdated === true));
 }
+
+async function refreshDiscovery(config, access) {
+  const generation = ++discoveryGeneration;
+  const settings = config.settings;
+  const panel = $('discoveryPanel');
+  panel.hidden = config.language !== 'es' || !config.hasKey || config.consent !== 'agreed';
+  $('pageDiscovery').checked = settings.pageDiscovery === true;
+  $('pageDiscovery').disabled = !settings.gradual && !settings.pageDiscovery;
+  $('discoveryHint').textContent = settings.gradual ? t('discovery_hint') : t('discovery_gradual');
+  $('discoverySuggestion').hidden = true;
+  $('reviewDiscovery').hidden = true;
+  $('discoveryStatus').textContent = '';
+  discoveryToken = null;
+  if (panel.hidden || !access || !settings.enabled || !settings.gradual || !settings.pageDiscovery) return;
+  const { offer } = await send({ type: 'getDiscovery', tabId: tab.id });
+  if (!offer || generation !== discoveryGeneration) return;
+  discoveryToken = offer.token;
+  $('discoveryPair').textContent = `${offer.source} → ${offer.target}`;
+  $('discoverySense').textContent = offer.sense;
+  $('discoveryContext').textContent = `“…${offer.context}…”`;
+  $('keepDiscovery').disabled = false;
+  $('discoverySuggestion').hidden = false;
+  window.setTimeout(() => {
+    if (discoveryToken !== offer.token) return;
+    discoveryToken = null;
+    $('discoverySuggestion').hidden = true;
+    $('discoveryStatus').textContent = t('discovery_stale');
+  }, Math.max(0, offer.expiresAt - Date.now()));
+}
+
+$('pageDiscovery').addEventListener('change', (e) => run(async () => {
+  e.target.disabled = true;
+  try { await send({ type: 'save', settings: { pageDiscovery: e.target.checked } }); }
+  finally { await refresh(); }
+}));
+$('keepDiscovery').addEventListener('click', () => run(async () => {
+  if (!discoveryToken) return;
+  $('keepDiscovery').disabled = true;
+  let result;
+  try { result = await send({ type: 'keepDiscovery', tabId: tab.id, token: discoveryToken }); }
+  finally { $('keepDiscovery').disabled = false; }
+  discoveryToken = null;
+  $('discoverySuggestion').hidden = true;
+  $('discoveryStatus').textContent = result.ok ? t('discovery_saved') : t('discovery_stale');
+  if (result.ok) {
+    keptId = result.id;
+    $('reviewDiscovery').hidden = false;
+    $('reviewDiscovery').focus();
+  }
+}));
+$('reviewDiscovery').addEventListener('click', () => run(async () => {
+  const { id: windowId } = await chrome.windows.getCurrent();
+  await send({ type: 'openReview', windowId, discoveryId: keptId });
+}));
 
 async function run(fn) {
   $('notice').textContent = '';
@@ -71,7 +129,8 @@ $('siteEnabled').addEventListener('change', (e) => run(async () => {
     // Send directly from the click so the worker can request access in this gesture.
     const result = await send({ type: 'setReadingSite', tabId: tab.id, url: tab.url,
       enabled: e.target.checked, requestAccess: !hasSiteAccess(tab.url, status.config.origins) });
-    if (result?.reload) $('notice').textContent = t('popup_error_reload');
+    if (!result?.ok) $('notice').textContent = t('popup_site_unchanged');
+    else if (result.reload) $('notice').textContent = t('popup_error_reload');
   } finally {
     await refresh();
   }
@@ -97,10 +156,6 @@ $('openSettings').addEventListener('click', (e) => {
 $('openWords').addEventListener('click', (e) => {
   e.preventDefault();
   void run(() => chrome.tabs.create({ url: chrome.runtime.getURL('src/words.html') }));
-});
-$('openWelcome').addEventListener('click', (e) => {
-  e.preventDefault();
-  void run(() => chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome.html') }));
 });
 
 void run(async () => {

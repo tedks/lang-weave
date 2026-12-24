@@ -340,7 +340,10 @@ class ReviewFindings(Home):
         self.assertFalse((state_dir / 'app' / 'scripts.old-12345').exists())
 
     # The exposure scan deduped on reply text alone, so the same short reply on another day counted once.
-    def test_same_reply_said_again_counts_but_forked_copies_do_not(self):
+    @mock.patch.object(fwlib.dt, 'date', wraps=fwlib.dt.date)
+    def test_same_reply_said_again_counts_but_forked_copies_do_not(self, calendar_date):
+        # Keep these synthetic replies inside the scanner's 45-day deduplication window.
+        calendar_date.today.return_value = calendar_date(2026, 10, 14)
         cc = lambda uuid, stamp: json.dumps({'type': 'assistant', 'uuid': uuid, 'timestamp': stamp,
                                              'message': {'content': [{'type': 'text', 'text': say}]}})
         cx = lambda mid, stamp: json.dumps({'type': 'response_item', 'timestamp': stamp, 'payload': {

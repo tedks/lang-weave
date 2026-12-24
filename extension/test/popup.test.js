@@ -17,8 +17,8 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
   globalThis.document = window.document;
   const events = [];
   let failSave = false;
-  const state = { enabled: true, due: 3, available: 7, access: false, grant: false, siteOverride: null, progressFails: false, consentShown: true,
-    isolationUnavailable: false, readingUpdated: false, ambiguous: false };
+  const state = { enabled: true, due: 3, available: 7, access: false, grant: false, siteOverride: null, progressFails: false, consent: 'agreed',
+    hasKey: true, isolationUnavailable: false, readingUpdated: false, ambiguous: false };
   const today = { day: '2026-10-30', introduced: 2, seen: 14, peeked: 3, flipped: 0, reviewed: 5 };
   const pageUrl = 'https://example.com/article';
   globalThis.chrome = {
@@ -28,8 +28,8 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
         if (msg.type === 'status') return { config: {
           settings: { enabled: state.enabled, newSitesEnabled: true,
             siteOverrides: state.siteOverride === null ? {} : { 'example.com': state.siteOverride } },
-          language: 'es', hasKey: true, origins: state.access ? ['https://example.com/*'] : [],
-        }, review: { due: state.due, new: state.available }, budgetWarning: '', consentShown: state.consentShown,
+          consent: state.consent, language: 'es', hasKey: state.hasKey, origins: state.access ? ['https://example.com/*'] : [],
+        }, review: { due: state.due, new: state.available }, budgetWarning: '',
           readingUpdated: state.readingUpdated,
           modelStatus: state.isolationUnavailable ? { category: 'key_isolation_unavailable' } : null };
         if (msg.type === 'progress') {
@@ -68,17 +68,18 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
     expect($('enabled').getAttribute('role')).toBe('switch');
     expect($('enabled').getAttribute('aria-label')).toBe('Lang Weave enabled');
     expect($('openWelcome').textContent).toBe('Read a sample');
-    expect($('openWelcome').getAttribute('href')).toBe('welcome.html');
+    expect($('openWelcome').getAttribute('href')).toBe('welcome.html#demoHeading');
+    expect($('openPrivacy').getAttribute('href')).toBe('welcome.html#privacyHeading');
     expect($('enabledLabel').getAttribute('aria-hidden')).toBe('true');
     expect($('enabledLabel').textContent).toBe('On');
     expect($('siteName').textContent).toBe('Turn on for this site');
-    expect($('operation').textContent).toBe('This site needs your OK');
+    expect($('operation').textContent).toBe('This site needs your OK. Turning it on sends its readable text to Gemini.');
     state.isolationUnavailable = true;
     $('enabled').dispatchEvent(new window.Event('change'));
     await waitFor(() => $('operation').textContent === 'This browser cannot keep the key private. Update Chrome to 140 or newer.');
     state.isolationUnavailable = false;
     $('enabled').dispatchEvent(new window.Event('change'));
-    await waitFor(() => $('operation').textContent === 'This site needs your OK');
+    await waitFor(() => $('operation').textContent === 'This site needs your OK. Turning it on sends its readable text to Gemini.');
     expect($('today').textContent).toBe('Today: 2 introduced · 14 seen · 3 peeked · 5 reviewed');
     expect($('week').textContent).toBe('Practised on 3 of the last 7 days (reading or review activity) · 1 word verified known');
     expect($('openWords').getAttribute('href')).toBe('words.html');
@@ -93,6 +94,7 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
     expect(events).toEqual([siteChoice]); // the worker receives the gesture
     await waitFor(() => !$('siteEnabled').disabled);
     expect($('siteEnabled').checked).toBe(false);
+    expect($('notice').textContent).toContain('Site access did not change');
     expect(events).toEqual([siteChoice]);
     state.grant = true;
     events.length = 0;
@@ -101,6 +103,7 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
     await waitFor(() => !$('siteEnabled').disabled);
     expect(events).toEqual([siteChoice]);
     expect($('siteName').textContent).toBe('On for example.com');
+    expect($('notice').textContent).toBe('');
     expect($('readingReload').hidden).toBe(true);
     // Chrome's own Reload does not set the automatic update marker.
     state.ambiguous = true;
@@ -134,17 +137,20 @@ test('popup shows one action and sends a site choice in the click gesture', asyn
     expect($('notice').textContent).toBe('');
     state.progressFails = false;
     state.due = 0;
-    state.consentShown = false;
+    state.hasKey = false;
     $('enabled').checked = true;
     $('enabled').dispatchEvent(new window.Event('change'));
-    await waitFor(() => $('operation').textContent === 'Finish setup in the welcome page');
-    expect($('openWelcome').textContent).toBe('Review privacy choices');
-    $('openWelcome').click();
-    await waitFor(() => events.includes('chrome-extension://fw-popup/src/welcome.html'));
+    await waitFor(() => $('operation').textContent.includes('save a Gemini key in Settings'));
+    expect($('openWelcome').textContent).toBe('Read a sample');
+    state.consent = 'undecided';
+    $('enabled').dispatchEvent(new window.Event('change'));
+    await waitFor(() => $('operation').textContent === 'Reading is paused until you choose whether to use Gemini.');
+    expect($('openWelcome').textContent).toBe('Read a sample');
+    expect($('openPrivacy').textContent).toBe('Review privacy choices');
     $('enabled').checked = false;
     $('enabled').dispatchEvent(new window.Event('change'));
     await waitFor(() => $('enabled').checked === false);
-    expect($('openWelcome').textContent).toBe('Review privacy choices'); // also reachable while off
+    expect($('openPrivacy').textContent).toBe('Review privacy choices'); // also reachable while off
     failSave = true;
     $('enabled').checked = true;
     $('enabled').dispatchEvent(new window.Event('change'));

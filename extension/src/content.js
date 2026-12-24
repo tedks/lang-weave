@@ -1,6 +1,6 @@
 // Content script: watch readable text (tweets on X, prose elsewhere), ask the background for swaps, paint them,
 // handle the delayed gloss, click/Enter flip and seen/peek/flip events. Every async reply belongs to one config generation.
-import { flatten, applySwaps, revert, toggle, isSwap, isPractice, isPracticeCue, swapWord,
+import { flatten, locate, toNode, applySwaps, revert, toggle, isSwap, isPractice, isPracticeCue, swapWord,
   finishPractice, setPracticeCue, introductionTicket, replaceIntroductionTicket, dropIntroduction,
   finishIntroduction, pruneDescriptions, restoreDescriptions, revealGuessMeaning, isGuessPending, hasUnownedSwaps,
   decorateSwap, isIntactSwap, retireSwaps, SWAP_CLASS } from './text.js';
@@ -11,7 +11,7 @@ import { isZeroFrench } from './levels.js';
 import { localDay } from './events.js';
 import { languageName } from './language-name.js';
 import { t } from './i18n.js';
-import { capturePageAllowed, verifyCaptureSelection } from './personal-capture.js';
+import { capturePageAllowed, verifyCaptureSelection, forbiddenAncestor, HIGH_STAKES } from './personal-capture.js';
 import { panelStyle } from './panel-style.js';
 
 let config = null;
@@ -29,6 +29,7 @@ const tracked = new Set();
 const visibleWords = new Set();
 const deferredSightings = new Set(); // intersecting swaps still hidden by CSS
 const introInflight = new Set();
+const displaced = new Map(); // introduction tickets awaiting a check for surviving copies
 let introRetries = new WeakMap(); // an expired visible reservation gets a bounded fresh attempt
 const introErrors = new Map();
 let seen = { day: '', events: new Set() };
@@ -697,6 +698,17 @@ function consider(el) {
   p.els.add(el);
   if (!timer) timer = setTimeout(flush, 250);
 }
+function releaseDisplaced() {
+  // A pending swaps reply may already have reused a ticket from this document.
+  // Wait for those paragraphs to paint before deciding which holds are orphaned.
+  if (inflight.size) return;
+  for (const [ticket, word] of displaced) {
+    if (introSpans(ticket).length) continue;
+    introErrors.delete(ticket);
+    void send({ type: 'introRelease', ticket, word, revision: config.revision }).catch(() => {});
+  }
+  displaced.clear();
+}
 async function flush() {
   timer = null;
   if (!on()) return;
@@ -712,8 +724,8 @@ async function flush() {
   if (config.settings.gradual && document.visibilityState === 'hidden') {
     for (const i of items) inflight.delete(i.key);
     for (const swaps of Object.values(result?.results || {})) for (const swap of Array.isArray(swaps) ? swaps : [])
-      if (swap.introTicket) void send({ type: 'introRelease', ticket: swap.introTicket,
-        word: swap.word, revision: config.revision }).catch(() => {});
+      if (swap.introTicket) displaced.set(swap.introTicket, swap.word);
+    releaseDisplaced();
     return; // pending text is reconsidered when this document becomes visible
   }
   const deliveredTickets = new Map(), placedTickets = new Set();
@@ -738,8 +750,8 @@ async function flush() {
     for (const swap of swaps) if (swap.introTicket) deliveredTickets.set(swap.introTicket, swap.word);
     if (config.settings.gradual) memo.delete(i.key);
   }
-  for (const [ticket, word] of deliveredTickets) if (!placedTickets.has(ticket))
-    void send({ type: 'introRelease', ticket, word, revision: config.revision }).catch(() => {});
+  for (const [ticket, word] of deliveredTickets) if (!placedTickets.has(ticket)) displaced.set(ticket, word);
+  releaseDisplaced();
   if (result?.stale) { try { update(await send({ type: 'config' })); } catch { /* reloaded or gone */ } return; }
   if ([...pending.keys()].some((k) => !inflight.has(k))) timer = setTimeout(flush, 50);
 }
@@ -752,6 +764,47 @@ function track(root) {
     near.observe(el);
   }
 }
+// One introduction may have several placeholders. Collect their private tickets
+// before reverting a changed paragraph, then check the final DOM after the batch.
+function collectIntroductions(root, tickets) {
+  if (root.nodeType !== 1) return;
+  const remember = (span) => {
+    const ticket = introductionTicket(span);
+    if (ticket) tickets.set(ticket, swapWord(span));
+  };
+  remember(root);
+  for (const span of root.querySelectorAll(`span.${SWAP_CLASS}`)) remember(span);
+}
+// Only the worker can request a live source check. Never render the candidate
+// into page DOM. Bind its token to the original element, even across SPA redraws.
+let discovery = null;
+function discoverySource(el, msg) {
+  if (keys.get(el) !== msg.key || !readable(el, location.href)) return false;
+  const flat = flatten(el);
+  if (msg.key !== `${config.revision}:${hashKey(flat.text)}` || HIGH_STAKES.test(flat.text)) return false;
+  const at = locate(flat, msg.source);
+  const place = at && toNode(flat, at, msg.source);
+  return !!place && !forbiddenAncestor(place.node);
+}
+function discoveryAlive(msg) {
+  if (!on() || !config.settings.gradual || location.href !== msg.url || document.visibilityState !== 'visible' ||
+      !capturePageAllowed({ url: location.href, title: document.title, settings: config.settings, origins: config.origins }))
+    return false;
+  if (!msg.initial) return discovery?.token === msg.token && discoverySource(discovery.el, msg);
+  for (const el of tracked) {
+    if (!discoverySource(el, msg)) continue;
+    discovery = { el, token: msg.token, key: msg.key, source: msg.source, expiresAt: msg.expiresAt };
+    return true;
+  }
+  return false;
+}
+function dismissDiscovery() {
+  if (!discovery) return;
+  const { token } = discovery;
+  discovery = null;
+  void send({ type: 'discoveryGone', token }).catch(() => {});
+}
+
 function mutations(records) {
   const sensitive = isZeroFrench(document.title);
   if (titleSensitive !== sensitive) {
@@ -764,19 +817,26 @@ function mutations(records) {
   if (guess && !guessAlive(guess)) closeGuess();
   const changed = new Set();
   for (const r of records) {
+    if (config.settings.gradual)
+      for (const node of r.removedNodes || []) collectIntroductions(node, displaced);
     for (const n of r.addedNodes || []) if (n.nodeType === 1) { track(n); restoreDescriptions(n); }
     const base = r.target.nodeType === 1 ? r.target : r.target.parentElement;
     const el = base?.closest(targets());
     if (el && tracked.has(el)) changed.add(el);
     else if (el) track(el);
   }
+  if (discovery && (!discovery.el.isConnected || changed.has(discovery.el))) dismissDiscovery();
   for (const el of changed) {
     if (tipTarget && el.contains(tipTarget)) hideTip();
     if (guess && el.contains(guess.span)) closeGuess();
-    if (el.querySelector(`.${SWAP_CLASS}`)) revert(el);
+    if (el.querySelector(`.${SWAP_CLASS}`)) {
+      if (config.settings.gradual) collectIntroductions(el, displaced);
+      revert(el);
+    }
     keys.delete(el);
     if (readable(el, location.href)) { near.unobserve(el); near.observe(el); }
   }
+  releaseDisplaced();
   observer?.takeRecords();
   for (const el of tracked) if (!el.isConnected) { tracked.delete(el); near.unobserve(el); }
   for (const span of visibleWords) if (!span.isConnected) {
@@ -803,14 +863,12 @@ function start() {
   track(document.documentElement);
 }
 function stop({ retiring = false } = {}) {
+  dismissDiscovery();
   // The update handshake runs under the worker's write lock. An unacknowledged
   // reservation never consumes a saved introduction and expires on its own.
   if (!retiring && config?.settings.gradual && alive()) {
-    const tickets = new Map();
-    for (const root of tracked) for (const span of root.querySelectorAll(`span.${SWAP_CLASS}`)) {
-      const ticket = introductionTicket(span);
-      if (ticket) tickets.set(ticket, swapWord(span));
-    }
+    const tickets = new Map(displaced);
+    for (const root of tracked) collectIntroductions(root, tickets);
     for (const [ticket, word] of tickets)
       void send({ type: 'introRelease', ticket, word, revision: config.revision }).catch(() => {});
   }
@@ -822,6 +880,7 @@ function stop({ retiring = false } = {}) {
   cueFrame = null;
   pending.clear(); inflight.clear(); memo.clear(); failures.clear(); hideTip();
   closeGuess(); plainToday.clear(); guessQuiet = null;
+  displaced.clear();
   introInflight.clear();
   introErrors.clear();
   closeCue();
@@ -894,6 +953,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply({ ambiguous: hasUnownedSwaps(document, `span.${SWAP_CLASS}[data-fw-split="1"][data-en]`) });
     return false;
   }
+  if (msg?.type === 'discoveryAlive') {
+    if (sender.id === chrome.runtime.id && sender.url === `chrome-extension://${chrome.runtime.id}/src/background.js`)
+      reply({ ok: discoveryAlive(msg) });
+    return false;
+  }
   if (msg?.type === 'personalCaptureAlive') {
     const ok = sender.id === chrome.runtime.id && capturePageAllowed({
       url: location.href, title: document.title, settings: config?.settings, origins: config?.origins,
@@ -931,7 +995,7 @@ window.addEventListener('scroll', () => {
 }, { passive: true, capture: true });
 window.addEventListener('resize', () => { hideTip(); queuePracticeCues(); }, { passive: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') hideTip();
+  if (document.visibilityState === 'hidden') { hideTip(); dismissDiscovery(); }
   if (document.visibilityState !== 'hidden' && pending.size && !timer) timer = setTimeout(flush, 0);
   seenVisible();
 });
@@ -941,6 +1005,8 @@ let page = location.href;
 let day = localDay();
 const navTimer = setInterval(() => {
   if (!alive()) { orphan(); return; }
+  // CSS, lang and other attribute changes can hide a word without a text mutation.
+  if (discovery && (Date.now() >= discovery.expiresAt || !discoverySource(discovery.el, discovery))) dismissDiscovery();
   const today = localDay();
   const sensitive = isZeroFrench(document.title);
   if (page !== location.href || titleSensitive !== sensitive || config?.settings.gradual && day !== today) {

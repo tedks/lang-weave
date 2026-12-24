@@ -20,8 +20,9 @@ try {
     for (let i = 0; i < 100 && !(await chrome.storage.local.get('settings')).settings; i++)
       await new Promise((done) => setTimeout(done, 10));
     const { settings } = await chrome.storage.local.get('settings');
+    if (!settings) throw new Error('worker never wrote its startup settings');
     await chrome.storage.local.set({ settings: { ...settings, enabled: true, newSitesEnabled: true,
-      gradual: true, newWordsPerDay: 1 }, apiKey: 'synthetic-adaptive-key', consentShown: true });
+      gradual: true, newWordsPerDay: 1 }, apiKey: 'synthetic-adaptive-key', geminiConsent: { disclosure: 1, agreed: true } });
     globalThis.adaptiveCalls = [];
     const original = fetch;
     globalThis.fetch = async (url, init) => {

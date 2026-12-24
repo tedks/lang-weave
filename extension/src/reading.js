@@ -46,20 +46,20 @@ export async function liveGradualDocument(sender) {
 }
 
 export function createReading({ store, cache, locked, modelCall, worker, cooldown, cooldownKinds, context,
-    adaptiveReviewState, commitAdaptive }) {
+    adaptiveReviewState, commitAdaptive, discovery }) {
   // Model status is diagnostic; failure to save it must not hide a valid reading result.
-  async function saveModelStatus(status, epoch) {
+  // Use writeModelStatus directly when the caller already holds the storage lock.
+  async function writeModelStatus(status, epoch) {
     try {
-      await locked(async () => {
-        const current = await store.get(['keyEpoch', STATUS_KEY]);
-        if ((current.keyEpoch || '') !== epoch) return;
-        const previous = safeModelStatus(current[STATUS_KEY]);
-        const retryAt = status.retryAt ?? (status.coolingDown ? retainedRetryAt(previous,
-          status.category, Date.now(), status.retryAfterMs) : undefined);
-        await store.set({ [STATUS_KEY]: safeModelStatus({ at: Date.now(), ...status, keyEpoch: epoch, retryAt }) });
-      });
+      const current = await store.get(['keyEpoch', STATUS_KEY]);
+      if ((current.keyEpoch || '') !== epoch) return;
+      const previous = safeModelStatus(current[STATUS_KEY]);
+      const retryAt = status.retryAt ?? (status.coolingDown ? retainedRetryAt(previous,
+        status.category, Date.now(), status.retryAfterMs) : undefined);
+      await store.set({ [STATUS_KEY]: safeModelStatus({ at: Date.now(), ...status, keyEpoch: epoch, retryAt }) });
     } catch { /* diagnostic only */ }
   }
+  const saveModelStatus = (status, epoch) => locked(() => writeModelStatus(status, epoch));
   async function persistCooldown(model, category, wait, startedAt, epoch) {
     if (!MODEL_IDS.has(model) || !Number.isFinite(wait) || wait <= 0) return;
     await locked(async () => {
@@ -85,11 +85,12 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
     const stillSafe = async () => {
       const latest = await context();
       if (!sameReadingPool(latest) || !activeOn(latest, sender.url) ||
+          (ctx.settings.pageDiscovery && !latest.settings.pageDiscovery) ||
           !(await safePageTitle(msg, sender)) ||
           (ctx.settings.gradual && !(await liveGradualDocument(sender)))) return false;
-      // Permission and gradual settings events can occur during either tab lookup.
+      // A stop, a permission event or a gradual settings change can occur during either tab lookup.
       // Keep these checks synchronous and last before a write, fetch or delivery.
-      return worker.permissionGeneration === consentGeneration &&
+      return !worker.withdrawal && worker.permissionGeneration === consentGeneration &&
         (!ctx.settings.gradual || worker.settingsGeneration === settingsAtStart) &&
         (!policyDay || localDay() === policyDay);
     };
@@ -168,6 +169,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
       remaining(state.learning, day, ctx.settings.newWordsPerDay, now, ctx.revision),
       candidates.map(({ entryId, fr, status, reasonCode }) => [entryId, fr, status, reasonCode])])) : '';
     const cacheKey = (key) => policy ? `${key}:gradual:${policy}` : key;
+    const discoveryStart = discovery?.begin(ctx, sender, state, day, now);
     const cached = await cache.getMany(items.map((i) => cacheKey(i.key)));
     if (!(await safePageTitle(msg, sender))) return { results: {}, stale: true };
     const results = Object.fromEntries(items.filter((i) => cacheKey(i.key) in cached)
@@ -177,7 +179,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
       return await locked(async () => await stillSafe()
         ? { results } : { results: {}, stale: true });
     }
-    const deliver = async (raw, freshRaw) => locked(async () => {
+    const deliver = async (raw, freshRaw, saveSuccess) => locked(async () => {
       if (!(await stillSafe())) return { results: {}, stale: true };
       if (!ctx.settings.gradual) {
         if (freshRaw) await cache.setMany(freshRaw);
@@ -190,37 +192,23 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
       const latest = await context();
       if (!(await stillSafe())) return { results: {}, stale: true };
       if (!sameReadingPool(latest)) return { results: {}, stale: true };
-      let output;
       try {
         const current = await adaptiveReviewState(latest, day, Date.now());
         if (!(await stillSafe())) return { results: {}, stale: true };
-        output = await commitAdaptive(latest,
-          capUnknownSwaps(raw, items, candidates, current.state.cards), sender, stillSafe);
-        // Mark only a word that can actually receive safe choices. This flag is added
-        // after cache validation and is never sent to Gemini or stored in the cache.
-        if (latest.settings.guessFirst === true) {
-          const eligible = new Map();
-          for (const swaps of Object.values(output)) for (const swap of swaps) {
-            if (eligible.has(swap.word)) continue;
-            const found = resolveWord(latest, swap.word);
-            const id = found?.personal?.id || found?.word.fr;
-            const card = current.state.cards[id];
-            let allowed = false;
-            if (found && !swap.introTicket && !swap.practice &&
-                guessChoices(found.word, latest.legacyAllWords, { wordId: id, day })) {
-              try { allowed = await guessAllowed(latest, found, card, id, day); } catch { /* show the gloss */ }
-            }
-            eligible.set(swap.word, allowed);
-          }
-          output = Object.fromEntries(Object.entries(output).map(([key, swaps]) => [key,
-            swaps.map((swap) => eligible.get(swap.word) ? { ...swap, guessEligible: true } : swap)]));
-        }
-      }
-      catch (error) {
+        const output = await commitAdaptive(latest,
+          capUnknownSwaps(raw, items, candidates, current.state.cards), sender, stillSafe, async (swaps) => {
+            const result = latest.settings.guessFirst === true
+              ? await markGuessEligible(latest, swaps, current.state.cards, day) : swaps;
+            if (!(await stillSafe())) return null;
+            if (!saveSuccess) return result;
+            await saveSuccess();
+            return await stillSafe() ? result : null;
+          });
+        return { results: output };
+      } catch (error) {
         if (error?.stale) return { results: {}, stale: true };
         throw error;
       }
-      return await stillSafe() ? { results: output } : { results: {}, stale: true };
     });
     if (!misses.length) return deliver(results);
     let fresh;
@@ -228,12 +216,8 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
     try {
       fresh = await modelCall(async () => {
         if (!sameReadingPool(await context())) return null;
-        const keyData = await store.get(['apiKey', 'keyEpoch', QUOTA_STATE_KEY, STATUS_KEY, 'consentShown']);
+        const keyData = await store.get(['apiKey', 'keyEpoch', QUOTA_STATE_KEY, STATUS_KEY]);
         const { apiKey } = keyData;
-        // The only UI transition is false -> true. A false snapshot cannot dispatch, even
-        // if the user chooses a policy while this request is queued.
-        if (keyData.consentShown === false)
-          throw Object.assign(new Error('Choose site access on the welcome page first'), { category: 'consent_required' });
         const keyEpoch = keyData.keyEpoch || '';
         requestEpoch = keyEpoch;
         if ((keyEpoch && worker.keyRejectedEpoch === keyEpoch) || rejectedForEpoch(keyData[STATUS_KEY], keyEpoch))
@@ -267,7 +251,7 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
           return response;
         };
         return requestSwaps({ apiKey, model: ctx.settings.model, level: ctx.level, language: ctx.language,
-          density: ctx.settings.density, unknownLimit: ctx.settings.gradual, words: candidates, fetchImpl, cooldownKinds,
+          density: ctx.settings.density, discovery: !!discoveryStart, unknownLimit: ctx.settings.gradual, words: candidates, fetchImpl, cooldownKinds,
           shownToday: shown || await shownToday(scopedStorage(chromeStorage, ctx.scope)), cooldown, batch: misses.map((i) => ({ id: i.key, text: i.text })),
           onFailure: async (model, category, wait, startedAt) => {
             cooldownKinds.set(model, category === 'daily_quota' ? 'daily' : category === 'overloaded' ? 'overloaded'
@@ -290,10 +274,8 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
         ? 'Model rate limit reached' : category === 'overloaded' ? 'Model service is busy'
         : category === 'key_rejected' ? 'Gemini rejected this key. Paste a new one.'
         : category === 'local_budget' ? 'Daily local model-call budget reached'
-        : category === 'storage_failed' ? 'Local reading storage failed'
-        : category === 'consent_required' ? 'Choose site access on the welcome page first' : 'Model request failed';
-      // A missing site choice is local policy, not a model failure or quota diagnostic.
-      if (category !== 'consent_required' && category !== 'key_rejected') await saveModelStatus({ category, retryAt: e?.retryAt,
+        : category === 'storage_failed' ? 'Local reading storage failed' : 'Model request failed';
+      if (category !== 'key_rejected') await saveModelStatus({ category, retryAt: e?.retryAt,
         coolingDown: e?.coolingDown === true, retryAfterMs: e?.retryAfterMs }, requestEpoch);
       try {
         // Cache entries are raw validated swaps. They still need the current gradual
@@ -306,13 +288,14 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
     }
     if (!fresh) return { results: {}, stale: true };
     try {
-      const delivered = await deliver({ ...results, ...fresh.results }, fresh.results);
-      if (!delivered.stale) {
-        await saveModelStatus({ category: 'ok', model: fresh.model }, requestEpoch);
-        // A popup save must not commit between this last context read and title lookup.
-        return locked(async () => await stillSafe() ? delivered : { results: {}, stale: true });
-      }
-      return delivered;
+      const status = { category: 'ok', model: fresh.model };
+      const saveSuccess = ctx.settings.gradual ? () => writeModelStatus(status, requestEpoch) : undefined;
+      const delivered = await deliver({ ...results, ...fresh.results }, fresh.results, saveSuccess);
+      if (!delivered.stale && fresh.discovery) void discovery.propose(discoveryStart, fresh.discovery).catch(() => {});
+      if (ctx.settings.gradual || delivered.stale) return delivered;
+      await saveModelStatus(status, requestEpoch);
+      // A popup save must not commit between this last context read and title lookup.
+      return locked(async () => await stillSafe() ? delivered : { results: {}, stale: true });
     } catch (e) {
       if (e?.stale) return { results: {}, stale: true };
       const latest = await context();
@@ -432,6 +415,24 @@ export function createReading({ store, cache, locked, modelCall, worker, cooldow
     const { legacy, personal: own } = await adaptiveReviewState(ctx, day, now);
     return found.personal ? own.state.cards[found.personal.id] : legacy.state.cards[found.word.fr];
   }
+  // Mark only swaps with safe choices, after cache validation and before the final reply.
+  async function markGuessEligible(ctx, output, cards, day) {
+    const eligible = new Map();
+    for (const swaps of Object.values(output)) for (const swap of swaps) {
+      if (eligible.has(swap.word)) continue;
+      const found = resolveWord(ctx, swap.word);
+      const id = found?.personal?.id || found?.word.fr;
+      let allowed = false;
+      if (found && !swap.introTicket && !swap.practice &&
+          guessChoices(found.word, ctx.legacyAllWords, { wordId: id, day })) {
+        try { allowed = await guessAllowed(ctx, found, cards[id], id, day); } catch { /* show the gloss */ }
+      }
+      eligible.set(swap.word, allowed);
+    }
+    return Object.fromEntries(Object.entries(output).map(([key, swaps]) => [key,
+      swaps.map((swap) => eligible.get(swap.word) ? { ...swap, guessEligible: true } : swap)]));
+  }
+
   // Whether this card may take a guess today. Guesses count within the card's current life, at
   // day granularity: a card keeps only its introduction day, and the log has no reset marker, so a
   // guess from the morning of a same-day Reset still counts (the word waits until tomorrow, which

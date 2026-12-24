@@ -45,6 +45,8 @@ async function load(name, { keyless = false, source = extensionRoot } = {}) {
   await worker.evaluate(async () => {
     for (let i = 0; i < 100 && !(await chrome.storage.local.get('settings')).settings; i++)
       await new Promise((done) => setTimeout(done, 10));
+    const { settings } = await chrome.storage.local.get('settings');
+    if (!settings) throw new Error('worker never wrote its startup settings');
   });
   const id = await worker.evaluate(() => chrome.runtime.id);
   const backup = await browser.newPage();

@@ -1,3 +1,4 @@
+import { DISCLOSURE } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { statusLabel } from '../src/quota-status.js';
 import { cleanPack } from '../src/languages.js';
@@ -45,7 +46,8 @@ async function workerFixture({ isolation, initial = {} }) {
   const dispatch = (msg, sender = popup) => new Promise((done) => {
     if (!listeners.some((listener) => listener(msg, sender, done))) done(undefined);
   });
-  return { data, writes, dispatch, popup, options, page,
+  const welcome = { id: 'isolation-test', url: 'chrome-extension://isolation-test/src/welcome.html' };
+  return { data, writes, dispatch, popup, options, welcome, page,
     releaseIsolation() {
       expect(typeof releaseIsolation).toBe('function');
       releaseIsolation();
@@ -87,8 +89,8 @@ test('missing access-level API never migrates a legacy key from settings', async
     expect(await f.dispatch({ type: 'save', settings: { density: 'heavy' } }, f.options)).toEqual({ ok: true });
     expect(f.data.settings.apiKey).toBe('legacy-secret');
     expect((await f.dispatch({ type: 'status' })).pastedKey).toBe(true);
-    expect(await f.dispatch({ type: 'save', consentShown: true,
-      settings: { newSitesEnabled: false } }, f.options)).toEqual({ ok: true });
+    expect(await f.dispatch({ type: 'geminiConsent', disclosure: DISCLOSURE, agreed: true,
+      newSitesEnabled: false }, f.welcome)).toEqual({ ok: true });
     expect(f.data.settings.apiKey).toBe('legacy-secret');
     expect(await f.dispatch({ type: 'removeKey' }, f.options)).toEqual({ ok: true });
     expect(f.data.settings.apiKey).toBeUndefined();

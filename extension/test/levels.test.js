@@ -156,6 +156,7 @@ describe('guards', () => {
     expect(isZeroFrench('shipped the new onboarding flow today')).toBe(false);
     expect(isZeroFrench('the taxi was late again')).toBe(false);
     for (const title of ['Bank robbery investigation', 'The best index funds to buy',
+      'Plane crash survivors', 'Plane crashes', 'Crash near highway 5', 'Crashes on route 7',
       'Stocks and dividends', 'Teen driver injured in crash on Route 9',
       'He was arrested after a bar fight', 'ETF retirement plan', 'récent cancer diagnosis',
       "The bank's account was frozen", 'A bank’s account was frozen',

@@ -116,10 +116,12 @@ export function createGradualBudgets({ store, locked, context, broadcast, review
       personal.state, ctx, day, now) } };
   }
 
-  async function commitAdaptive(ctx, raw, sender, stillSafe) {
+  // The caller holds the storage lock through finalize. A null decision rolls back the holds.
+  async function commitAdaptive(ctx, raw, sender, stillSafe, finalize) {
     const day = localDay(), now = Date.now();
     const { legacy, personal } = await adaptiveReviewState(ctx, day, now);
-    if (!(await stillSafe())) throw Object.assign(new Error('Page context changed'), { stale: true });
+    const stale = () => Object.assign(new Error('Page context changed'), { stale: true });
+    if (!(await stillSafe())) throw stale();
     const legacyRaw = {}, personalRaw = {};
     for (const [key, swaps] of Object.entries(raw)) {
       legacyRaw[key] = []; personalRaw[key] = [];
@@ -129,26 +131,47 @@ export function createGradualBudgets({ store, locked, context, broadcast, review
         else legacyRaw[key].push(swap);
       }
     }
-    const beforeLegacy = JSON.stringify(legacy.state.learning);
-    const beforePersonal = JSON.stringify(personal.state.learning);
-    const legacyBudget = Math.max(0, ctx.settings.newWordsPerDay -
-      spentElsewhere(personal.state, day, ctx.revision, now));
-    const legacyOutput = commitLearning(legacy.state, legacyRaw,
-      { ...ctx.settings, newWordsPerDay: legacyBudget }, sender, ctx.revision, now, day);
-    if (!(await stillSafe())) throw Object.assign(new Error('Page context changed'), { stale: true });
-    if (JSON.stringify(legacy.state.learning) !== beforeLegacy)
-      await legacy.scoped.set({ [REVIEW_KEY]: legacy.state });
-    const personalBudget = Math.max(0, ctx.settings.newWordsPerDay -
-      spentElsewhere(legacy.state, day, ctx.revision, now));
-    const personalOutput = ctx.personal.unsupported ? Object.fromEntries(Object.keys(raw).map((key) => [key, []])) :
-      commitLearning(personal.state, personalRaw,
-        { ...ctx.settings, newWordsPerDay: personalBudget }, sender, ctx.revision, now, day);
-    if (!(await stillSafe())) throw Object.assign(new Error('Page context changed'), { stale: true });
-    if (!ctx.personal.unsupported && JSON.stringify(personal.state.learning) !== beforePersonal)
-      await store.set({ [PERSONAL_KEY]: ctx.personal });
-    return Object.fromEntries(Object.keys(raw).map((key) => [key,
-      [...(legacyOutput[key] || []), ...(personalOutput[key] || []).map((swap) => ({ ...swap,
-        word: personal.byId.get(swap.word)?.target || swap.word }))]]));
+    const restorePending = [];
+    async function savePending(state, previous, save) {
+      if (!(await stillSafe())) throw stale();
+      if (JSON.stringify(state.learning.pending) === JSON.stringify(previous)) return false;
+      await save();
+      restorePending.push(() => {
+        state.learning.pending = previous;
+        return save();
+      });
+      return true;
+    }
+    try {
+      const beforeLegacy = [...legacy.state.learning.pending];
+      const legacyBudget = Math.max(0, ctx.settings.newWordsPerDay -
+        spentElsewhere(personal.state, day, ctx.revision, now));
+      const legacyOutput = commitLearning(legacy.state, legacyRaw,
+        { ...ctx.settings, newWordsPerDay: legacyBudget }, sender, ctx.revision, now, day);
+      await savePending(legacy.state, beforeLegacy, () => legacy.scoped.set({ [REVIEW_KEY]: legacy.state }));
+
+      const beforePersonal = [...personal.state.learning.pending];
+      const personalBudget = Math.max(0, ctx.settings.newWordsPerDay -
+        spentElsewhere(legacy.state, day, ctx.revision, now));
+      const personalOutput = ctx.personal.unsupported ? Object.fromEntries(Object.keys(raw).map((key) => [key, []])) :
+        commitLearning(personal.state, personalRaw,
+          { ...ctx.settings, newWordsPerDay: personalBudget }, sender, ctx.revision, now, day);
+      const wrotePersonal = await savePending(personal.state, beforePersonal, () => store.set({ [PERSONAL_KEY]: ctx.personal }));
+      if (wrotePersonal && !(await stillSafe())) throw stale();
+
+      const output = Object.fromEntries(Object.keys(raw).map((key) => [key,
+        [...(legacyOutput[key] || []), ...(personalOutput[key] || []).map((swap) => ({ ...swap,
+          word: personal.byId.get(swap.word)?.target || swap.word }))]]));
+      const delivered = await finalize(output);
+      if (delivered === null) throw stale();
+      return delivered;
+    } catch (error) {
+      // An interrupted delivery can leave an undelivered ticket behind if the two
+      // permission events cannot persist their new epochs. Restore the prior
+      // holds under the same lock and keep the original failure if storage is down.
+      await Promise.allSettled(restorePending.map((restore) => restore()));
+      throw error;
+    }
   }
   return { introduction, recoverBudget, adaptiveReviewState, commitAdaptive };
 }

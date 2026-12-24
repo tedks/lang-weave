@@ -202,9 +202,9 @@ export function validateSwaps(level, swaps, sharedWords, language = 'es', { text
     // by stemming its gloss; explicit plural entries remain valid. Keep generic verb inflections.
     if (!hit || !(hit.anchors ? hit.anchors.some((anchor) => cleanEn(anchor) === cleanEn(o)) :
       glossMatches(o, hit.en, { inflections: language === 'es' && legacyInflects(hit) }))) continue;
-    // A definite Spanish noun cannot replace the whole indefinite English phrase.
-    // The bare-noun fallback below would otherwise drop "a/an" from the sentence.
-    if (language === 'es' && DEFINITE_RE.test(hit.word) && /^(?:a|an)\s/i.test(o)) continue;
+    // Stripping an English lead word must not let a noun swallow an indefinite
+    // article, a preposition or an infinitive marker ("to train" -> "tren").
+    if (language === 'es' && DEFINITE_RE.test(hit.word) && /^(?:a|an|to)\s/i.test(o)) continue;
     // "my problem" -> "my el problema", "the answer" -> "the la respuesta": when the English article (or a
     // possessive) stays outside the swap, use the bare noun.
     const bare = language === 'es' ? bareSpanishTarget(hit.canon) : exactFr(hit.canon);
@@ -259,7 +259,7 @@ const ZERO_FRENCH = [
   highStakes('IRAs?|ETFs?', 'u'),
   highStakes('911|emergency|evacuat[\\p{L}]*|shooting|wildfire|earthquake|hurricane|tornado|active shooter'),
   highStakes('crimes?|criminals?|murder[\\p{L}]*|homicides?|arrest(?:ed|s)?|robber(?:y|ies)|assault(?:ed|s)?|stabb(?:ed|ing)|bar fight|(?:my|your|our|the) bank|bank[\u0027’]s account|banks? (?:froze|frozen|closed|fees?|accounts?)'),
-  highStakes('driving|drunk driv[\\p{L}]*|car crash|dui|speed limit|seat ?belt|injur(?:ed|ies|y)|collisions?|(?:car|bus|truck|plane|train|motorcycle|bike|highway|fatal|deadly|head-on|traffic) crashes?|crashes? (?:on|near) (?:route|highway|interstate|i-\\d+|us-\\d+|hwy)|drunk drivers?|hit-and-run'),
+  highStakes('driving|drunk driv[\\p{L}]*|car crash|dui|speed limit|seat ?belt|injur(?:ed|ies|y)|collisions?|(?:car|bus|truck|plane|train|motorcycle|bike|highway|fatal|deadly|head-on|traffic) crash(?:es)?|crash(?:es)? (?:on|near) (?:route|highway|interstate|i-\\d+|us-\\d+|hwy)|drunk drivers?|hit-and-run'),
 ];
 
 export function isZeroSpanish(text) {

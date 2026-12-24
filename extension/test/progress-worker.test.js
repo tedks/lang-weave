@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { DAY_MS, REVIEW_KEY } from '../src/review.js';
 import { RETRIEVALS_KEY } from '../src/learning-log.js';
@@ -55,7 +56,7 @@ async function boot(name, data, origins = [], beforePermissions = () => {}) {
 
 test('a delayed sighting keeps its local date without replacing the next day’s seen counts', async () => {
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: false } };
+  const data = { geminiConsent: consentRecord(true), apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: false } };
   const before = new Date(2026, 9, 20, 23, 59).getTime(), after = new Date(2026, 9, 21, 0, 1).getTime();
   let crossMidnight = false;
   let waitForMidnight;
@@ -116,7 +117,7 @@ test('accepted reading days and reviews are unioned within the active pack and p
   const saved = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   const personalId = `personal:es:${UUID}`;
   const { source, version } = baseline();
-  const data = { apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: true },
+  const data = { geminiConsent: consentRecord(true), apiKey: 'synthetic-test-key', settings: { enabled: true, newSitesEnabled: true, gradual: true },
     languagePacks: source.languagePacks,
     [PENDING_KEY]: [{ word: 'y', kind: 'seen', day: '2026-10-17' }, { word: 'y', kind: 'peek', day: '2026-10-16' },
       { word: 'unknown', kind: 'seen', day: '2026-10-18' }, { word: 'y', kind: 'seen', day: '2026-10-00' }],
@@ -187,7 +188,7 @@ test('words actions: Practice now serves the chosen card first, Reset is guarded
     expect(await dispatch({ type: 'wordReset', id: 'y', scope: 'es', confirm: true }, popup)).toBeUndefined();
     expect(await dispatch({ type: 'wordsList' }, review)).toBeUndefined();
     const first = await dispatch({ type: 'progress' }, popup);
-    expect(first).toMatchObject({ language: 'Spanish', due: 0, new: 48, verifiedKnown: 0, practisedThisWeek: 0,
+    expect(first).toMatchObject({ language: 'Spanish', due: 0, new: 142, verifiedKnown: 0, practisedThisWeek: 0,
       today: { introduced: 0, seen: 0, peeked: 0, flipped: 0, reviewed: 0 } });
     expect(first.stages.new).toBeGreaterThanOrEqual(200);
     expect(first.activity).toHaveLength(30);

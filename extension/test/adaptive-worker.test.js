@@ -1,10 +1,11 @@
+import { consentRecord } from '../src/consent.js';
 import { expect, test } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 import { entryId } from '../src/catalog.js';
 
 test('worker records only eligible catalog encounters and blocks held-await revocations', async () => {
   const prior = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { settings: { enabled: true, newSitesEnabled: true, gradual: true,
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true, gradual: true,
     newWordsPerDay: 1 }, apiKey: 'synthetic-key' };
   const listeners = [], removed = [], added = [];
   const on = (list = []) => ({ addListener: (fn) => list.push(fn) });

@@ -12,6 +12,7 @@ import { createCommands } from './commands.js';
 import { createContext, publicContext } from './worker-context.js';
 import { createReviewState } from './review-state.js';
 import { createGradualBudgets } from './gradual-budgets.js';
+import { createDiscovery } from './discovery-handlers.js';
 import { createReading } from './reading.js';
 import { createReviewHandlers } from './review-handlers.js';
 import { createReviewTabs } from './review-tabs.js';
@@ -24,6 +25,7 @@ import { createProgressHandlers } from './progress-handlers.js';
 import { createSites } from './sites.js';
 import { createBadge } from './badge.js';
 import { STATUS_KEY, QUOTA_STATE_KEY } from './quota-status.js';
+import { CONSENT_KEY, consentState } from './consent.js';
 export { RELOADED_KEY } from './update.js';
 
 const store = chrome.storage.local;
@@ -39,6 +41,7 @@ const worker = {
   startupUnsupportedSettings: false,
   keyIsolationUnavailable: true, // cleared only after Chrome accepts trusted-context storage
   keyRejectedEpoch: '', // an unsaved diagnostic must still stop this worker's rejected key
+  withdrawal: null, // set while a "stop using Gemini" is not yet stored; nothing may be sent meanwhile
 };
 const captureDrafts = new Map(); // worker memory only; a restart invalidates every nonce
 const completedCaptures = new Map(); // short-lived idempotent receipts; no draft/page metadata
@@ -64,7 +67,7 @@ const ready = (async () => {
       worker.keyIsolationUnavailable = false;
     } catch { /* A rejected isolation request is as unsafe as a missing API. */ }
   }
-  const { settings } = await store.get('settings');
+  const { settings, consentShown, [CONSENT_KEY]: answer } = await store.get(['settings', 'consentShown', CONSENT_KEY]);
   // Install defaults need storage that nothing has written yet: an absent settings object beside a key or
   // progress is not a new install. Read everything only in that rare case, never on an ordinary wake.
   // Any early write (a permission event's epoch) can only make this false: a missed default, never an opt-in.
@@ -73,13 +76,16 @@ const ready = (async () => {
   catch { worker.startupUnsupportedSettings = true; }
   if (!worker.keyIsolationUnavailable && settings?.apiKey)
     await store.set({ apiKey: settings.apiKey }); // 0.1 kept a pasted key in settings
-  // A stored settings object identifies an existing profile. Only a truly empty new profile
-  // needs onboarding; older profiles keep their existing access until they choose otherwise.
-  // The same first write gives empty storage its install defaults (gradual learning on), so
-  // no later write can race a choice; any other profile is only cleaned, never opted in.
-  if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey)) await store.set({
-    settings: cleanSettings(fresh ? FRESH_INSTALL_SETTINGS : settings), ...(settings === undefined ? { consentShown: false } : {}),
-  });
+  // 0.12.9–0.16.1 allow requests unless consentShown is explicitly false. Close that
+  // path before the welcome question, even for missing flags or an obsolete disclosure.
+  // Only a reader action can set the flag true. Leave unsupported settings untouched.
+  const startup = consentState(answer) === 'agreed' ? {} : { consentShown: false };
+  // Older readers check the flag after their cache lookup. Invalidate those hits once,
+  // in the same write, without disturbing learning history or rotating on every wake.
+  if (startup.consentShown === false && !fresh && consentShown !== false) startup.epoch = crypto.randomUUID();
+  if (!worker.startupUnsupportedSettings && !(worker.keyIsolationUnavailable && settings?.apiKey))
+    startup.settings = cleanSettings(fresh ? FRESH_INSTALL_SETTINGS : settings);
+  if (Object.keys(startup).length) await store.set(startup);
   const { keyEpoch } = await store.get('keyEpoch');
   if (typeof keyEpoch !== 'string' || !keyEpoch) await store.set({ keyEpoch: crypto.randomUUID() });
   await recoverLearningImport();
@@ -91,8 +97,10 @@ const { context, broadcast } = createContext({ store, ready, worker });
 const { reviewState } = createReviewState({ context });
 const { introduction, recoverBudget, adaptiveReviewState, commitAdaptive } =
   createGradualBudgets({ store, locked, context, broadcast, reviewState });
+const discovery = createDiscovery({ store, locked, worker, context, adaptiveReviewState,
+  refresh: (tabId) => void badge.refresh(tabId).catch(() => {}) });
 const { swaps, record, guess } = createReading({ store, cache, locked, modelCall, worker, cooldown, cooldownKinds,
-  context, adaptiveReviewState, commitAdaptive });
+  context, adaptiveReviewState, commitAdaptive, discovery });
 const { reviewStatus, reviewIntroduce, reviewNext, reviewReveal, reviewRate, reviewKnown, learningStats } =
   createReviewHandlers({ store, locked, context, reviewState });
 const { progress, wordsList, wordPractice, wordKnown, wordReset } =
@@ -101,9 +109,9 @@ const { inlineAction } = createInlineRecall({ store, locked, context, reviewStat
 let refreshBadges = () => {};
 const { checkUpdate, arm, updatePending } = createUpdate({ store, locked, modelCall,
   onBadgeChange: () => refreshBadges() });
-const badge = createBadge({ store, context, updatePending });
+const badge = createBadge({ store, context, updatePending, discovery });
 refreshBadges = badge.refreshAll;
-const { clearCache, addLanguage, removeLanguage, save, removeKey, testKey, status, placement } = createSettingsHandlers({ store, cache, locked,
+const { clearCache, addLanguage, removeLanguage, save, geminiConsent, removeKey, testKey, status, placement } = createSettingsHandlers({ store, cache, locked,
   modelCall, worker, cooldown, cooldownKinds, context, broadcast, reviewState, reviewStatus, checkUpdate });
 const openReview = createReviewTabs({ tabs: chrome.tabs, windows: chrome.windows, runtime: chrome.runtime });
 const commands = createCommands({ tabs: chrome.tabs, context, save, openReview });
@@ -134,10 +142,19 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     config: async () => publicContext(await context()),
     captureReady: async () => ({ ok: true }),
     swaps: () => swaps(msg, sender),
+    discoveryGone: () => discovery.gone(msg, sender),
+    getDiscovery: () => discovery.access(msg),
+    keepDiscovery: () => discovery.access(msg),
     event: () => record(msg, sender),
     status, clearCache, removeKey, testKey,
     recoverBudget: () => recoverBudget(msg),
-    save: () => save(msg),
+    save: () => save(msg, { fromWelcome: surfaces.has('welcome') }),
+    geminiConsent: async () => {
+      const reply = await geminiConsent(msg);
+      // A new site policy may enable tabs that were off during startup recovery.
+      if (msg.agreed) void recoverOpenTabs().catch(() => {});
+      return reply;
+    },
     setReadingSite: () => setReadingSite(msg, (choice) => sitesReady.then(() => save(choice))),
     placement: () => placement(msg),
     addLanguage: () => addLanguage(msg),
@@ -148,7 +165,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     reviewKnown: () => reviewKnown(msg),
     learningStats: () => learningStats(),
     progress: () => progress(), wordsList: () => wordsList(),
-    openReview: () => openReview(sender.tab?.windowId ?? msg.windowId),
+    openReview: () => openReview(sender.tab?.windowId ?? msg.windowId, msg.discoveryId
+      ? () => wordPractice({ id: msg.discoveryId, scope: 'es' }, { discovery: true }) : undefined),
     wordPractice: () => openReview(sender.tab?.windowId, () => wordPractice(msg)),
     wordKnown: () => wordKnown(msg), wordReset: () => wordReset(msg),
     inlineBegin: () => inlineAction(msg, sender),
@@ -175,18 +193,30 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-chrome.permissions.onAdded.addListener(permissionsChanged);
-chrome.permissions.onRemoved.addListener(permissionsChanged);
+function invalidatePermissions() {
+  const result = permissionsChanged();
+  discovery.clearAll();
+  return result;
+}
+chrome.permissions.onAdded.addListener(invalidatePermissions);
+chrome.permissions.onRemoved.addListener(invalidatePermissions);
 chrome.permissions.onAdded.addListener(() => void badge.refreshAll().catch(() => {}));
 chrome.permissions.onRemoved.addListener(() => void badge.refreshAll().catch(() => {}));
+chrome.tabs.onActivated?.addListener(discovery.activated);
 chrome.tabs.onActivated?.addListener(({ tabId }) => void badge.refresh(tabId).catch(() => {}));
 chrome.tabs.onUpdated?.addListener((tabId, change) => {
+  if (change.url || change.status === 'loading') discovery.clear(tabId);
+  else if (change.title !== undefined) discovery.recheck();
   // Chrome omits change.url on a tab whose host is not granted, but still reports loading.
   if (change.url || change.status === 'loading' || change.status === 'complete')
     void badge.refresh(tabId).catch(() => {});
 });
 chrome.storage.onChanged?.addListener((changes, area) => {
-  if (area === 'local' && ['settings', 'apiKey', 'keyEpoch', 'consentShown', STATUS_KEY, QUOTA_STATE_KEY]
+  if (area !== 'local') return;
+  if (['settings', 'epoch', 'apiKey', 'keyEpoch', CONSENT_KEY].some((key) => Object.hasOwn(changes, key)))
+    discovery.clearAll();
+  else if (changes.recallReview || changes.personalVocabularyV1) discovery.recheck();
+  if (['settings', 'apiKey', 'keyEpoch', CONSENT_KEY, STATUS_KEY, QUOTA_STATE_KEY]
     .some((key) => Object.hasOwn(changes, key))) void badge.refreshAll().catch(() => {});
 });
 
@@ -194,7 +224,12 @@ chrome.runtime.onInstalled.addListener(arm);
 chrome.commands?.onCommand?.addListener((command, tab) => {
   void ready.then(() => commands.handle(command, tab)).catch(() => {});
 });
-chrome.runtime.onInstalled.addListener(openWelcome);
+// After an update, a reader who saved a key but has not answered the current explanation finds reading stopped.
+chrome.runtime.onInstalled.addListener((details) => openWelcome(details, async () => {
+  await ready;
+  const data = await store.get(['apiKey', CONSENT_KEY]);
+  return !!data.apiKey && consentState(data[CONSENT_KEY]) === 'undecided';
+}));
 chrome.runtime.onStartup.addListener(arm);
 chrome.alarms?.onAlarm?.addListener((a) => {
   if (a.name !== ALARM) return;
@@ -202,6 +237,7 @@ chrome.alarms?.onAlarm?.addListener((a) => {
 });
 chrome.contextMenus?.onClicked?.addListener(captureMenuListener);
 chrome.tabs.onRemoved?.addListener((tabId) => {
+  discovery.clear(tabId, true);
   badge.removed(tabId);
   contentDocuments.delete(tabId);
   for (const [nonce, draft] of captureDrafts) if (draft.tabId === tabId) captureDrafts.delete(nonce);

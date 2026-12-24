@@ -1,10 +1,11 @@
+import { DISCLOSURE, consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { createSettingsHandlers } from '../src/settings-handlers.js';
 import { DAILY_MODEL_CALLS } from '../src/quota.js';
 import { localDay } from '../src/hostsource.js';
 
 function fixture(initial = {}) {
-  const data = { settings: { model: 'gemini-3.5-flash-lite' }, apiKey: 'synthetic-key',
+  const data = { geminiConsent: consentRecord(true), settings: { model: 'gemini-3.5-flash-lite' }, apiKey: 'synthetic-key',
     keyEpoch: 'old-key', epoch: 'old-revision', modelStatus: { category: 'rate_limit' },
     quotaState: { keyEpoch: 'old-key', cooldowns: {} }, ...initial };
   const store = {
@@ -74,15 +75,44 @@ test('Test key enters modelCall once, spends one capped call, and never sends pa
   } finally { globalThis.chrome = oldChrome; globalThis.fetch = oldFetch; }
 });
 
+test('a key test queued before withdrawal cannot dispatch under a renewed agreement', async () => {
+  const oldChrome = globalThis.chrome, oldFetch = globalThis.fetch;
+  const f = fixture();
+  let started, release;
+  const entered = new Promise((done) => { started = done; });
+  const held = new Promise((done) => { release = done; });
+  let calls = 0;
+  globalThis.chrome = { storage: { local: f.store } };
+  globalThis.fetch = async () => { calls++; started(); await held; return { ok: true, status: 200 }; };
+  try {
+    const first = f.handlers.testKey();
+    await entered;
+    const queued = f.handlers.testKey();
+    await Promise.resolve();
+    expect(f.queued).toBe(2);
+    const at = Date.now() - 10;
+    await f.handlers.geminiConsent({ agreed: false, at });
+    const refused = f.handlers.testKey();
+    await f.handlers.geminiConsent({ agreed: true, disclosure: DISCLOSURE, newSitesEnabled: false, at: at + 1 });
+    release();
+    expect(await first).toEqual({ ok: false, category: 'changed' });
+    expect(await queued).toEqual({ ok: false, category: 'changed' });
+    expect(await refused).toEqual({ ok: false, category: 'consent_required' });
+    expect(calls).toBe(1);
+    expect(await f.handlers.testKey()).toEqual({ ok: true, category: 'ok' });
+    expect(calls).toBe(2);
+  } finally { release(); globalThis.chrome = oldChrome; globalThis.fetch = oldFetch; }
+});
+
 test('a fresh profile cannot test a key or generate a pack before choosing site consent', async () => {
   const oldChrome = globalThis.chrome, oldFetch = globalThis.fetch;
-  const f = fixture({ consentShown: false });
+  const f = fixture({ geminiConsent: undefined, consentShown: false });
   let fetches = 0;
   globalThis.chrome = { storage: { local: f.store } };
   globalThis.fetch = async () => { fetches++; throw new Error('No model request is allowed'); };
   try {
     expect(await f.handlers.testKey()).toEqual({ ok: false, category: 'consent_required' });
-    await expect(f.handlers.addLanguage({ code: 'fr' })).rejects.toThrow(/Choose site access/);
+    await expect(f.handlers.addLanguage({ code: 'fr' })).rejects.toThrow(/Agree to Gemini use/);
     expect(fetches).toBe(0);
     expect(f.data.modelCalls).toBeUndefined();
     expect(f.data.modelStatus).toEqual({ category: 'rate_limit' });

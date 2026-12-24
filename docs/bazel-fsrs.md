@@ -114,7 +114,21 @@ via `--test_env=LANG_WEAVE_REVIEW_XDOTOOL=/path/to/xdotool`.
 It uses no real account or key. The focused Bun target covers language,
 backup and resource-manifest regressions without npm test dependencies.
 
-The supplementary Chromium gate runs 14 scenarios serially against the
+To verify the Store build's Settings entry and a site grant issued after startup,
+run the following with a local Chrome for Testing executable. The fixture builds
+and extracts the Store ZIP, opens Settings from Welcome, grants X in Chrome's
+disposable profile, and checks the reader on a synthetic X page. Removing the
+grant must remove the script registration. The fixture saves a synthetic key
+through Settings. The Test key action becomes available when the reader agrees
+and makes one stubbed request. Withdrawing agreement blocks the action again.
+The test runs entirely inside a disposable unpacked installation.
+
+```sh
+nix develop --command bazel test //:store_site_grant_test --nocache_test_results \
+  --test_env=LANG_WEAVE_CHROMIUM=/absolute/path/to/chromium --test_output=errors
+```
+
+The supplementary Chromium gate runs 15 scenarios serially against the
 same extracted ZIP and prints its SHA-256. It uses throwaway profiles,
 synthetic pages and provider replies, and profile-scoped Chrome permission
 grants. Personal capture dispatches a synthetic menu event to the registered
@@ -130,6 +144,12 @@ nix develop --command bazel test //:supplementary_browser_test --nocache_test_re
 
 For a focused rerun, pass one or more arguments such as
 `--test_arg=smoke --test_arg=gradual --test_arg=gloss`.
+
+The `consent` scenario starts from a profile shaped like 0.16.1 and checks that
+nothing is sent until the reader agrees on the welcome page. It also covers
+stopping during a request, an answer from a second tab, a refused prompt, a
+failed save and a worker restart while Chrome's prompt is open. Run it alone
+with `--test_arg=consent`.
 
 The `measurement-backup` scenario exports formats 2 and 3 through the installed
 backup page and restores both into fresh profiles. To also exercise the
@@ -148,15 +168,27 @@ the selected folder name before confirming the native dialog. Pass the exact can
 `--test_env=LANG_WEAVE_RELOAD_XDOTOOL=/absolute/path/to/xdotool`,
 `--test_env=DISPLAY` and `--test_env=XAUTHORITY`. The gate pins the public
 0.15.2 asset hash, keeps the same unpacked folder path, and lets Chrome fire a
-real alarm after 30 seconds. A second transition changes only the fixture
-manifest version to exercise two generations of the candidate source.
+real alarm after 30 seconds. After the first update it checks that nothing is
+sent until the reader agrees on the welcome page that the update opens. A second
+transition changes only the fixture manifest version to exercise two generations
+of the candidate source.
+
+Run the same gate again with the public `lang-weave-0.16.1.zip` as
+`LANG_WEAVE_PRIOR_ZIP`. Its pinned digest selects the installed-generation
+case. After upgrading in place and renewing permission to use Gemini, choose
+local-only mode and roll back to the original bytes. The test checks the
+unsaved form, grants, placement, review and refusal, then reloads the
+synthetic page with the fake key still present and expects no model requests.
+Repeat with `--test_env=LANG_WEAVE_UNANSWERED_ROLLBACK=1` to return to
+0.16.1 without answering. The compatibility flag must already be false.
 
 The `//:legacy_gloss_upgrade_test` gate exercises Chrome's native unpacked
 load and reload in one disposable profile and extension path. Pass the same
 candidate ZIP, Chromium, X11, xdotool and xclip settings as the reading reload gate and set
 `--test_env=LANG_WEAVE_PRIOR_ZIP=/absolute/path/to/lang-weave-0.15.7.zip`.
 It pins the public 0.15.7 digest, reproduces the cached **his → hola** proposal,
-and checks the new reading revision, historical card, and fictional site grant.
+agrees to the current explanation, and checks the new reading revision,
+historical card, and fictional site grant.
 
 ## Python and release version gates
 

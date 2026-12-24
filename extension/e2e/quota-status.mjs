@@ -70,7 +70,7 @@ try {
     // Plain reading path: a new profile starts with gradual on (FRESH_INSTALL_SETTINGS); gradual.mjs covers that.
     const { settings } = await chrome.storage.local.get('settings');
     if (!settings) throw new Error('worker never wrote its startup settings');
-    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-quota-key', consentShown: true });
+    await chrome.storage.local.set({ settings: { ...settings, gradual: false }, apiKey: 'synthetic-quota-key', geminiConsent: { disclosure: 1, agreed: true } });
   });
   await grantReadingSite(browser, worker);
   await grantReadingSite(browser, worker, 'http://127.0.0.1/*');

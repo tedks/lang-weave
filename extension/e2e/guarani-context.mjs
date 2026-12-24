@@ -101,7 +101,7 @@ for (const [gradual, level] of [[false, 1], [true, 1], [false, 2], [true, 2]]) {
         });
         return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ passages }) }] } }] });
       };
-      await chrome.storage.local.set({ apiKey: 'synthetic-guarani-key', consentShown: true });
+      await chrome.storage.local.set({ apiKey: 'synthetic-guarani-key', geminiConsent: { disclosure: 1, agreed: true } });
     }, examples);
     await grantReadingSite(context, worker, `${origin}/*`);
     await welcome.close();

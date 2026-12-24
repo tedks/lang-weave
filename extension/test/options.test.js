@@ -16,6 +16,7 @@ test('options works without a tab; settings, exception reset and key removal rou
   const oldDocument = globalThis.document, oldChrome = globalThis.chrome;
   const window = new Window({ url: 'chrome-extension://fw-options/src/options.html' });
   window.document.write(readFileSync(new URL('../src/options.html', import.meta.url), 'utf8'));
+  for (const id of ['testKey', 'addLanguage']) expect(window.document.getElementById(id).disabled).toBe(true);
   let refreshTick;
   window.setInterval = (callback, delay) => {
     expect(delay).toBe(5 * 60 * 1000);
@@ -51,8 +52,8 @@ test('options works without a tab; settings, exception reset and key removal rou
   let isolationUnavailable = false;
   let testCategory = 'key_rejected';
   const status = () => ({ config: { settings: cleanSettings(data.settings), language: 'es',
-    hasKey: !!data.apiKey, origins: [] }, update: '', languages: [{ code: 'es', name: 'Spanish' }],
-    words: 30, review: { due, new: 12 }, pastedKey: !!data.apiKey, consentShown: true,
+    hasKey: !!data.apiKey, consent: 'agreed', origins: [] }, update: '', languages: [{ code: 'es', name: 'Spanish' }],
+    words: 30, review: { due, new: 12 }, pastedKey: !!data.apiKey,
     modelStatus: isolationUnavailable ? { category: 'key_isolation_unavailable' } : null });
   globalThis.chrome = {
     runtime: { id: 'fw-options', getManifest: () => ({ version: '0.12.5' }),
@@ -89,6 +90,21 @@ test('options works without a tab; settings, exception reset and key removal rou
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('wordInfo').textContent === '30 Spanish words');
     expect($('notice').textContent).toBe('');
+    expect($('jumpToKey').hidden).toBe(false);
+    $('jumpToKey').click();
+    expect(window.document.activeElement).toBe($('apiKey'));
+    expect($('accessNote').textContent).toContain('Lang Weave popup');
+    expect($('pageDiscovery').checked).toBe(false);
+    expect($('pageDiscovery').disabled).toBe(true);
+    $('gradual').click();
+    await waitFor(() => !$('pageDiscovery').disabled);
+    const epoch = data.epoch;
+    $('pageDiscovery').click();
+    await waitFor(() => data.settings.pageDiscovery === true);
+    expect(data.epoch).toBe(epoch);
+    $('pageDiscovery').click();
+    await waitFor(() => !Object.hasOwn(data.settings, 'pageDiscovery'));
+    expect(data.epoch).toBe(epoch);
     // A superseded request can reject after the latest refresh has already recovered.
     let rejectStatus;
     delayedStatus = new Promise((_, reject) => { rejectStatus = reject; });
@@ -104,6 +120,7 @@ test('options works without a tab; settings, exception reset and key removal rou
     isolationUnavailable = true;
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('keyFeedback').textContent === 'This browser cannot keep the key private. Update Chrome to 140 or newer.');
+    expect($('jumpToKey').hidden).toBe(true);
     isolationUnavailable = false;
     storageChanged({ settings: {} }, 'local');
     await waitFor(() => $('keyFeedback').textContent === '');
@@ -163,6 +180,7 @@ test('options works without a tab; settings, exception reset and key removal rou
     $('apiKey').value = 'synthetic-key';
     $('saveKey').click();
     await waitFor(() => $('keyFeedback').textContent === 'Saved ✓');
+    expect($('jumpToKey').hidden).toBe(true);
     expect($('apiKey').value).toBe('');
     expect($('testKey').disabled).toBe(false);
     $('testKey').click();
@@ -170,7 +188,7 @@ test('options works without a tab; settings, exception reset and key removal rou
     expect(window.document.body.textContent).not.toContain('secret provider text');
     testCategory = 'consent_required';
     $('testKey').click();
-    await waitFor(() => $('keyFeedback').textContent === 'Review the privacy choices on the welcome page before testing your key.');
+    await waitFor(() => $('keyFeedback').textContent === 'Agree to Gemini use on the welcome page before testing your key.');
     const beforeRemoval = { epoch: data.epoch, keyEpoch: data.keyEpoch };
     $('removeKey').click();
     await waitFor(() => $('keyFeedback').textContent === 'Key removed.');
@@ -195,10 +213,10 @@ test('options renders its multi-part sentences and dynamic notes as the exact En
   window.document.write(readFileSync(new URL('../src/options.html', import.meta.url), 'utf8'));
   window.setInterval = () => 1;
   globalThis.document = window.document;
-  const status = { config: { settings: cleanSettings({ newSitesEnabled: true, siteOverrides: { 'a.example': true } }), language: 'fr', hasKey: false,
+  const status = { config: { settings: cleanSettings({ newSitesEnabled: true, siteOverrides: { 'a.example': true } }), language: 'fr', hasKey: false, consent: 'undecided',
     origins: ['https://a.example/*'] },
     update: '0.12.19', languages: [{ code: 'es', name: 'Spanish' }, { code: 'fr', name: 'French', experimental: true }],
-    words: 21, review: { due: 4, new: 0 }, pastedKey: false, consentShown: false, modelStatus: null };
+    words: 21, review: { due: 4, new: 0 }, pastedKey: false,  modelStatus: null };
   globalThis.chrome = {
     runtime: { id: 'fw-options', getManifest: () => ({ version: '0.12.18' }),
       sendMessage: async (msg) => { if (msg.type === 'status') return status; throw new Error('no progress'); } },
@@ -216,13 +234,14 @@ test('options renders its multi-part sentences and dynamic notes as the exact En
     expect(text($('wordInfo').parentElement)).toBe('Eligible vocabulary: 21 French words (not words learned). Recall reviews due: 4.');
     expect(text($('version').parentElement)).toBe('Lang Weave version 0.12.18 · AGPL-3.0-or-later license · NOTICE and upstream credits');
     expect(text($('updateVersion').parentElement)).toBe("Update 0.12.19 didn't load by itself: click the reload arrow on Lang Weave in the extensions page.");
-    expect(text($('welcomeLink'))).toBe('Review the first-run privacy choices before testing a key or generating vocabulary.');
-    expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html');
+    expect(text($('welcomeLink').querySelector('a'))).toBe('See what Gemini receives, or change your answer');
+    expect($('welcomeLink').querySelector('a').getAttribute('href')).toBe('welcome.html#privacyHeading');
+    expect($('jumpToKey').hidden).toBe(true);
     expect([...$('language').options].map((o) => o.textContent)).toEqual(['Spanish', 'French · experimental']);
-    expect($('consentNote').textContent).toBe('Choose a site policy on the welcome page before Lang Weave sends anything to Gemini.');
+    expect($('consentNote').textContent).toBe('Nothing goes to Gemini until you agree on the welcome page.');
     expect($('newSitesEnabled').disabled).toBe(true);
     expect($('grantSites').hidden).toBe(true);
-    expect($('accessNote').textContent).toBe('Chrome needs your OK before it can run on other sites.');
+    expect($('accessNote').textContent).toBe('');
     expect($('siteList').textContent).toBe('a.example: onReset');
     expect($('apiKey').placeholder).toBe('AIza…');
     expect(text($('openMyWords').parentElement)).toBe('My words shows every word\'s stage and next review, lets you practise or reset one, and answers "is this working?".');

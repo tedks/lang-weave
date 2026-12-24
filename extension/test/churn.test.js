@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { Window } from 'happy-dom';
 import { hashKey } from '../src/hash.js';
@@ -7,7 +8,7 @@ import { DAILY_MODEL_CALLS } from '../src/quota.js';
 test('churn: live text stops costing model calls, and a page that undoes swaps stops getting them', async () => {
   const win = new Window({ url: 'https://example.com/article' });
   const originalGlobals = Object.fromEntries(['chrome', 'fetch', 'document', 'window', 'location', 'MutationObserver', 'IntersectionObserver', 'setInterval'].map((k) => [k, globalThis[k]]));
-  const local = { settings: { apiKey: 'synthetic-gemini', enabled: true, levelOverride: 1 } }; // 0.1 kept the key in settings
+  const local = { geminiConsent: consentRecord(true), settings: { apiKey: 'synthetic-gemini', enabled: true, levelOverride: 1 } }; // 0.1 kept the key in settings
   const messageListeners = [], contentListeners = [];
   const toPages = [];
   const pageReplies = []; // replies to the content script's own requests // everything the worker sends to content scripts

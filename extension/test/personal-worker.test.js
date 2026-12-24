@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 import { expect, test } from 'bun:test';
 import { hashKey } from '../src/hash.js';
 import { L2_WORDS } from '../src/vocabulary.js';
@@ -6,7 +7,7 @@ import { REVIEW_KEY } from '../src/review.js';
 
 test('production menu listener, one-use save, stable review history and archive/export', async () => {
   const prior = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  const data = { settings: { enabled: true, newSitesEnabled: true, gradual: true,
+  const data = { geminiConsent: consentRecord(true), settings: { enabled: true, newSitesEnabled: true, gradual: true,
     newWordsPerDay: 1, inlineRecall: true } };
   const messages = [], clicks = [], removed = [], added = [], opened = [];
   const event = (items) => ({ addListener(fn) { items.push(fn); } });
@@ -151,36 +152,44 @@ test('production menu listener, one-use save, stable review history and archive/
     data.apiKey = 'synthetic-key';
     modelEnabled = true;
     const beforeSaveCalls = modelCalls, beforeSaveBroadcasts = broadcastQueries;
-    const beforeSaveRevision = (await send({ type: 'config' })).revision;
     // A second ordinary personal entry enters the budgeted adaptive path only after visible ack.
     const shimmerNonce = await click('shimmer');
     const shimmerOwner = captureSender(shimmerNonce);
     const shimmerSaved = await send({ type: 'captureSave', nonce: shimmerNonce, direction: 'en-to-target',
       source: 'shimmer', target: 'brillar', sense: '' }, shimmerOwner);
     expect(shimmerSaved.reviewOnly).toBe(false);
+    expect(modelCalls).toBe(beforeSaveCalls);
+    expect(broadcastQueries).toBe(beforeSaveBroadcasts);
+    const passage = 'We saw shimmer around the quiet garden today.';
+    const request = (revision) => send({ type: 'swaps', revision,
+      items: [{ key: `${revision}:${hashKey(passage)}`, text: passage }] });
+    const beforeSaveRevision = (await send({ type: 'config' })).revision;
+    const beforeSave = await request(beforeSaveRevision);
+    const oldSwap = Object.values(beforeSave.results).flat().find((item) => item.word === 'brillar');
+    expect(oldSwap?.introTicket).toBeString();
+    const heldTickets = data.personalVocabularyV1.history.es.learning.pending;
+    expect(heldTickets.some((p) => p.ticket === oldSwap.introTicket && p.word === shimmerSaved.id)).toBe(true);
+    const callsWithPending = modelCalls, broadcastsWithPending = broadcastQueries;
     const sparkNonce = await click('spark');
     const sparkSaved = await send({ type: 'captureSave', nonce: sparkNonce, direction: 'en-to-target',
       source: 'spark', target: 'chispa', sense: '' }, captureSender(sparkNonce));
     expect(sparkSaved.reviewOnly).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(modelCalls).toBe(beforeSaveCalls);
-    expect(broadcastQueries).toBe(beforeSaveBroadcasts);
-    const stalePassage = 'We saw shimmer around the quiet garden today.';
-    expect((await send({ type: 'swaps', revision: beforeSaveRevision,
-      items: [{ key: `${beforeSaveRevision}:${hashKey(stalePassage)}`, text: stalePassage }] })).stale).toBe(true);
+    expect(modelCalls).toBe(callsWithPending);
+    expect(broadcastQueries).toBe(broadcastsWithPending);
+    expect((await request(beforeSaveRevision)).stale).toBe(true);
     expect((await send({ type: 'introAck', revision: beforeSaveRevision,
-      word: 'brillar', ticket: crypto.randomUUID() })).stale).toBe(true);
-    expect(modelCalls).toBe(beforeSaveCalls); // stale traffic cannot start a provider call or charge learning
-    expect(data.personalVocabularyV1.history.es?.learning?.count || 0).toBe(0);
+      word: oldSwap.word, ticket: oldSwap.introTicket })).stale).toBe(true);
+    expect(modelCalls).toBe(callsWithPending);
+    expect(data.personalVocabularyV1.history.es.learning.count).toBe(0);
     const revision = (await send({ type: 'config' })).revision;
-    const passage = 'We saw shimmer around the quiet garden today.';
-    const request = () => send({ type: 'swaps', revision,
-      items: [{ key: `${revision}:${hashKey(passage)}`, text: passage } ] });
-    const proposed = await request();
+    expect(revision).not.toBe(beforeSaveRevision);
+    const proposed = await request(revision);
     const swap = Object.values(proposed.results).flat().find((item) => item.word === 'brillar');
     if (!swap) throw new Error(`Missing personal swap: ${JSON.stringify(proposed)}`);
     expect(swap.status).toBe('new');
     expect(swap.introTicket).toBeString();
+    expect(swap.introTicket).not.toBe(oldSwap.introTicket);
     expect(data.personalVocabularyV1.history.es.cards[shimmerSaved.id]).toBeUndefined();
     expect(data.personalVocabularyV1.history.es.learning.count).toBe(0);
     expect((await send({ type: 'introAck', word: swap.word, ticket: swap.introTicket, revision })).ok).toBe(true);

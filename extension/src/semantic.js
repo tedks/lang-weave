@@ -94,10 +94,21 @@ const NOUN_COMPOUNDS = [
   'breakfast cereal', 'tree diagram', 'family tree', 'shop window', 'car window',
   'soup kitchen', 'river bank', 'theme song',
 ];
-// Compounds found in installed Spanish practice and the fixed reading sample.
+// Keep Spanish nouns intact in common compounds in both reading modes.
 const SPANISH_COMPOUNDS = [
   'garden center', 'garden centre', 'door hinge', 'window pane',
   'river mouth', 'river valley', 'song title', 'life jacket', 'night sky',
+  'train station', 'train ticket', 'train track', 'bus station', 'bus stop', 'bus ticket',
+  'car park', 'car seat', 'coffee shop', 'coffee table', 'coffee cup', 'tea bag',
+  'water bottle', 'water supply', 'apple pie', 'apple juice', 'fruit salad', 'ice cream',
+  'swimming pool', 'phone number', 'phone call', 'phone book', 'text message',
+  'table tennis', 'table salt', 'table lamp', 'room temperature', 'living room', 'dining room',
+  'heart rate', 'first name', 'last name', 'user name', 'hand soap', 'hand luggage',
+  'team member', 'team sport', 'art gallery', 'science fiction', 'operating system',
+  'family member', 'tree branch', 'tree leaf', 'sea level', 'sea turtle', 'street name',
+  'secret garden', 'secret passage', 'secret door', 'secret message', 'secret service',
+  'novel idea', 'novel approach', 'novel method', 'minute detail', 'minute amount',
+  'on hand', 'by hand', 'at hand', 'hand in hand', 'head first',
 ];
 const POSSIBLE_PREDICATES = new Map([
   ['garden centers', ['on', 'around']], ['garden centres', ['on', 'around']], ['door hinges', ['on']],
@@ -133,6 +144,20 @@ const HAS_MODIFIERS = new Set(['finally', 'already', 'just', 'never', 'ever', 'r
 const GUARANI_NOUN_ANCHORS = new Map([
   ['aranduka', 'book'], ['apyka', 'chair'], ['y', 'water'], ['yvytu', 'wind'], ['tata', 'fire'],
 ]);
+// Use the bare target for both catalog forms and article-free DOM placements.
+// A personal verb with the same English spelling must remain available.
+const SPANISH_NOUN_ANCHORS = new Map([
+  ['agua', 'water'], ['tren', 'train'], ['parque', 'park'], ['tienda', 'shop'],
+  ['mano', 'hand'], ['cabeza', 'head'], ['brazo', 'arm'], ['nombre', 'name'],
+  ['sonrisa', 'smile'], ['teléfono', 'phone'], ['mensaje', 'message'], ['mapa', 'map'],
+  ['vestido', 'dress'], ['amor', 'love'], ['esperanza', 'hope'], ['miedo', 'fear'],
+  ['sueño', 'dream'], ['sorpresa', 'surprise'], ['lista', 'list'], ['equipo', 'team'],
+  ['resultado', 'result'], ['documento', 'document'], ['investigación', 'research'],
+  ['experiencia', 'experience'], ['pantalla', 'screen'], ['proyecto', 'project'],
+  ['voz', 'voice'], ['silencio', 'silence'], ['ojo', 'eye'], ['reunión', 'meeting'],
+  ['caja', 'box'], ['mesa', 'table'], ['sal', 'salt'], ['puente', 'bridge'],
+]);
+const OBJECT_PRONOUNS = new Set(['me', 'you', 'him', 'us', 'them', 'it']);
 const MODALS = new Set(['can', 'could', 'may', 'might', 'must', 'shall', 'should', 'will', 'would',
   'cannot', "can't", "couldn't", "won't", "wouldn't", "shouldn't", "mustn't", "mightn't", "shan't"]);
 const CONTRACTED_MODAL = /^(?:i|you|he|she|it|we|they)'(?:ll|d)$/u;
@@ -149,8 +174,12 @@ const OBJECT_DETERMINERS = new Set(['a', 'an', 'the', 'my', 'your', 'his', 'her'
 const TIME_NOUN = /^(?:second|minute|hour|morning|afternoon|evening|day|night|week|month|year|spring|summer|autumn|fall|winter|weekend)s?$/u;
 const TIME_MODIFIERS = new Set(['next', 'last', 'past', 'whole', 'previous', 'coming', 'current', 'entire', 'few']);
 const LINE_BREAK = /[\r\n\u2028\u2029]/u;
-const nameToken = (t, text, allowDialogue) => !!t && /^\p{Lu}/u.test(t.raw) && !/^I(?:['’]|$)/u.test(t.raw) &&
-  !/^O\.?K\.?$/u.test(t.raw) && !sentenceStart(text, t.start, { allowDialogue });
+// A capital after these is name-like: Lt. Park, Mt. Hope, Man vs. Food, King Jr. Day. Jr. and Sr. can also end a
+// sentence, so only the name guard reads this list; sentenceStart still decides casing and verb context.
+const BEFORE_NAME = /\b(?:Jr|Sr|Lt|Capt|Mt|vs)\.\s*$/iu;
+const nameToken = (t, text, allowDialogue, candidate = false) => !!t && /^\p{Lu}/u.test(t.raw) && !/^I(?:['’]|$)/u.test(t.raw) &&
+  !/^O\.?K\.?$/u.test(t.raw) &&
+  (candidate && BEFORE_NAME.test(String(text).slice(0, t.start)) || !sentenceStart(text, t.start, { allowDialogue }));
 
 function tokenBefore(text, ts, at) {
   const previous = ts[at - 1];
@@ -218,8 +247,8 @@ export function sourceIssue(text, from, to, original, { allowQuoted = false, lan
   const beginnerSpanish = language === 'es' && level <= 1;
   if (allCaps(original) || allCaps(String(text).slice(from, to))) return 'allCaps';
   if (!allowQuoted && quotedRanges(text).some(([start, end]) => from < end && start < to)) return 'quoted';
-  // Keep the same joined-word boundaries as the Beginner paragraph matcher.
-  if (beginnerSpanish && (UNICODE_HYPHEN_BEFORE.test(text.slice(0, from)) ||
+  // Keep the same joined-word boundaries as the Spanish paragraph matcher.
+  if (language === 'es' && (UNICODE_HYPHEN_BEFORE.test(text.slice(0, from)) ||
       UNICODE_HYPHEN_AFTER.test(text.slice(to)))) return 'joined';
   const ts = tokens(text);
   const first = ts.findIndex((t) => t.start === from);
@@ -227,10 +256,22 @@ export function sourceIssue(text, from, to, original, { allowQuoted = false, lan
   if (first < 0 || last < first) return ''; // DOM locator will reject an inexact anchor.
   const prev = ts[first - 1], next = ts[last + 1];
   const o = ts.slice(first, last + 1).map((t) => t.value).join(' ');
-  if (nameToken(ts[first], text, allowQuoted) || (first === last && nameToken(prev, text, allowQuoted) &&
+  if (nameToken(ts[first], text, allowQuoted, true) || (first === last && nameToken(prev, text, allowQuoted) &&
     /^\s*$/u.test(text.slice(prev.end, from)) && !FUNCTION_WORDS.has(o))) return 'name';
-  if (language === GUARANI_STARTER && first === last && typeof target === 'string' &&
-    GUARANI_NOUN_ANCHORS.get(target.toLowerCase()) === o && clearVerbContext(text, ts, first, allowQuoted)) return 'verbContext';
+  if (first === last && typeof target === 'string') {
+    const form = target.toLowerCase();
+    if (language === GUARANI_STARTER && GUARANI_NOUN_ANCHORS.get(form) === o &&
+        clearVerbContext(text, ts, first, allowQuoted)) return 'verbContext';
+    if (language === 'es' && SPANISH_NOUN_ANCHORS.get(form.replace(/^(el|la) /, '')) === o) {
+      // Leave prepositional "access to water" available. Other bare uses after
+      // "to" are too ambiguous to assume the noun (e.g. "began to smile").
+      const takesObject = adjacentObjectCue(text, ts, first);
+      if (clearVerbContext(text, ts, first, allowQuoted) || CLAUSE_STARTS.has(prev?.value) ||
+          prev?.value === 'to' && (o !== 'water' || takesObject) ||
+          takesObject && sentenceStart(text, from, { allowDialogue: allowQuoted }) ||
+          !SUBJECT_DETERMINERS.has(prev?.value) && OBJECT_PRONOUNS.has(next?.value)) return 'verbContext';
+    }
+  }
   const compounds = beginnerSpanish ? beginnerSpanishCompounds : language === 'es' ? spanishCompounds : compoundTokens;
   for (const phrase of [...fixedTokens, ...compounds]) {
     const isCompound = compounds.includes(phrase);

@@ -1,3 +1,4 @@
+import { consentRecord } from '../src/consent.js';
 // Guess first through the real worker listener: eligibility, the three-guess cap, one guess a
 // local day, the logged record, a wrong guess as a peek, and the consent and ticket checks.
 import { test, expect } from 'bun:test';
@@ -9,7 +10,7 @@ test('the worker offers, records and caps guesses for learning words only', asyn
   const day = 86400000;
   let clock = Date.now();
   Date.now = () => clock;
-  const data = {
+  const data = { geminiConsent: consentRecord(true),
     settings: { enabled: true, newSitesEnabled: true, gradual: true, newWordsPerDay: 1, inlineRecall: false,
       guessFirst: true },
     apiKey: 'synthetic-key',

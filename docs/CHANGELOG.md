@@ -1,8 +1,21 @@
 # Changelog
 
-The 0.16.0 backup notes appear first, followed by the historical changelog from 0.11.0 to 0.12.25. Historical entries are grouped by the version in `extension/manifest.json` at the merge. A pull request title or body sometimes cites an earlier number because the branch was rebased before it merged. A pull request marked "no bump" changed no shipped file. Earlier history, 0.2.0 to 0.10.0, is in the pull request list.
+The 0.17.0 and 0.16.0 notes appear first, followed by the historical changelog from 0.11.0 to 0.12.25. Historical entries are grouped by the version in `extension/manifest.json` at the merge. A pull request title or body sometimes cites an earlier number because the branch was rebased before it merged. A pull request marked "no bump" changed no shipped file. Earlier history, 0.2.0 to 0.10.0, is in the pull request list.
 
 Fork pull requests: <https://github.com/tedks/lang-weave/pulls?q=is%3Apr+is%3Amerged>
+
+## 0.17.0
+
+- Turn on **Suggest new Spanish words** for optional page-based suggestions during gradual reading. A **+** on the toolbar opens a short-lived offer. Keep a word for review and future reading without typing it. The normal reading request carries the suggestion.
+- Spanish now includes 142 Beginner and 451 total entries. New noun placement checks protect verb uses and common compounds. The same review IDs continue to work.
+- Sample reading and paragraph practice are available without a key or site permission. Welcome and the popup link directly to these exercises.
+- Returning to 0.16.1 before answering the new question leaves website reading paused after successful startup. The update also invalidates earlier cached readings on that transition.
+
+- The welcome page now explains everything a Gemini request carries, including the word list and what it shows about your learning. It asks you to agree, with two site choices, or to use local features only. You can change your answer there at any time.
+- Nothing is sent to Gemini without that agreement. **Every existing profile stops reading websites after this update until its reader answers**, because earlier versions did not describe the learning signals. A reader who has saved a key gets the page in a background tab.
+- The latest answer wins across tabs, even over an earlier agreement still waiting on Chrome's permission prompt. If that prompt stays open too long, the page asks you to choose again. Agreeing sets only the site policy on its button. Refusing changes no key, site choice, Chrome permission or progress.
+- Settings shows your answer, and says beside **Test key** and **Generate vocabulary** what each one sends. The popup says that turning a site on sends its text to Gemini.
+- Versions before 0.17.0 refuse to export or import a Learning backup once this answer is saved. Export before rolling back.
 
 ## 0.16.0
 

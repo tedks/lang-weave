@@ -1,3 +1,4 @@
+import { DISCLOSURE } from '../src/consent.js';
 import { test, expect } from 'bun:test';
 import { Window } from 'happy-dom';
 import { readFileSync } from 'node:fs';
@@ -124,6 +125,17 @@ test('the local sample remains usable when the saved language cannot be read', a
   } } };
   try {
     await mountWelcomeDemo(demo, picker);
+    const feedback = win.document.getElementById('demoProgress');
+    const next = win.document.getElementById('nextPassage');
+    expect(feedback.textContent).toBe('0 of 9 words flipped');
+    const first = demo.querySelector('.fw-word');
+    first.click();
+    first.click();
+    first.click();
+    expect(feedback.textContent).toBe('1 of 9 words flipped');
+    for (const word of demo.querySelectorAll('.fw-word')) word.click();
+    expect(feedback.textContent).toContain('9 of 9 words flipped');
+    expect(feedback.textContent).toContain('Try another passage');
     expect(picker.disabled).toBe(false);
     expect(picker.value).toBe('es');
     expect(demo.querySelector('.fw-word').textContent).toBe('hoy');
@@ -132,19 +144,26 @@ test('the local sample remains usable when the saved language cannot be read', a
     const passages = win.document.getElementById('demoPassage');
     expect(passages.disabled).toBe(false);
     expect([...passages.options].map((o) => o.textContent)).toEqual(['Reading with a friend', 'Packing for the train', 'Music by the river']);
-    passages.selectedIndex = 1;
-    passages.dispatchEvent(new win.Event('change'));
+    next.click();
+    expect(passages.selectedIndex).toBe(1);
+    expect(feedback.textContent).toBe('0 of 4 words flipped');
+    expect(win.document.activeElement).toBe(demo.querySelector('.fw-word'));
     expect([...demo.querySelectorAll('.fw-word')].map((el) => el.textContent)).toEqual(['el suéter', 'la pulsera', 'la maleta', 'mañana']);
     expect(link.getAttribute('href')).toBe('paragraph.html');
     picker.value = GUARANI_STARTER;
     picker.dispatchEvent(new win.Event('change'));
     expect(demo.querySelector('.fw-word').textContent).toBe('ama');
+    expect(feedback.textContent).toBe('0 of 5 words flipped');
     expect(link.hash).toBe(`#${GUARANI_STARTER}`);
     expect(passages.selectedIndex).toBe(0);
     expect(passages.options.length).toBe(3);
     passages.selectedIndex = 1;
     passages.dispatchEvent(new win.Event('change'));
     expect([...demo.querySelectorAll('.fw-word')].map((el) => el.textContent)).toEqual(['mbo’ehára', 'aranduka', 'kuatia', 'koty', 'apyka']);
+    next.click();
+    next.click();
+    expect(passages.selectedIndex).toBe(0);
+    expect(link.hash).toBe(`#${GUARANI_STARTER}`);
     picker.value = 'es';
     picker.dispatchEvent(new win.Event('change'));
     expect(link.hash).toBe('#es');
@@ -156,7 +175,7 @@ test('the local sample remains usable when the saved language cannot be read', a
   }
 });
 
-test('fresh profile blocks reading Gemini dispatch until welcome save, while an existing profile remains allowed', async () => {
+test('fresh and historical profiles need current disclosure agreement before reading can use Gemini', async () => {
   const old = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   const data = { apiKey: 'synthetic-key' }; // no settings means fresh install
   const listeners = [];
@@ -199,18 +218,24 @@ test('fresh profile blocks reading Gemini dispatch until welcome save, while an 
   try {
     await import('../src/background.js?welcome-consent');
     expect(data.consentShown).toBe(false);
-    expect((await request()).error).toContain('Choose site access');
+    expect((await request()).stale).toBe(true);
     expect(fetches).toBe(0);
     expect(data.modelCalls).toBeUndefined();
     expect(data.modelStatus).toBeUndefined();
-    expect(await send({ type: 'save', consentShown: true, settings: { newSitesEnabled: true } }, welcome)).toEqual({ ok: true });
+    const allSites = { type: 'geminiConsent', agreed: true, disclosure: DISCLOSURE, newSitesEnabled: true };
+    const { ticket } = await send({ ...allSites, prompt: 'open' }, welcome);
+    expect(await send({ ...allSites, prompt: 'allowed', ticket }, welcome)).toEqual({ ok: true });
     expect(data.consentShown).toBe(true);
     expect((await request()).results).toBeDefined();
     expect(fetches).toBe(1);
     expect(data.modelCalls.count).toBe(1);
-    delete data.consentShown; // existing profiles have settings but no new flag
-    expect((await request('We read books and share quiet evenings every week.')).results).toBeDefined();
-    expect(fetches).toBe(2);
+    delete data.geminiConsent;
+    for (const oldChoice of [true, undefined]) {
+      if (oldChoice) data.consentShown = true;
+      else delete data.consentShown;
+      expect((await request('We read books and share quiet evenings every week.')).stale).toBe(true);
+      expect(fetches).toBe(1);
+    }
   } finally { globalThis.chrome = old.chrome; globalThis.fetch = old.fetch; }
 }, 30000);
 
@@ -224,7 +249,10 @@ test('welcome page renders its notes and choice results as the exact English', a
   let placementReady = false;
   let placementRead;
   let placementSave = { error: 'Local placement write failed' };
-  let placementStorageChanged;
+  let xGranted = false;
+  const stored = { consentShown: false, settings: {} };
+  const storageListeners = [];
+  const placementStorageChanged = (...args) => storageListeners.forEach((fn) => fn(...args));
   const placementMessages = [];
   globalThis.chrome = {
     runtime: { getManifest: () => ({ content_scripts: [] }), openOptionsPage: async () => {},
@@ -235,10 +263,20 @@ test('welcome page renders its notes and choice results as the exact English', a
           if (placementRead) return placementRead;
           return placementReady ? { available: true, choice: 0, epoch: 'local' } : {};
         }
+        if (msg.type === 'geminiConsent' && saveOk) {
+          stored.geminiConsent = { agreed: msg.agreed, disclosure: msg.disclosure };
+          if (msg.agreed) stored.settings.newSitesEnabled = msg.newSitesEnabled;
+        }
+        if (msg.type === 'save' && msg.siteOverride?.host === 'x.com' && saveOk) stored.settings.siteOverrides = { 'x.com': true };
         return { ok: saveOk };
       } },
-    permissions: { request: async () => grant },
-    storage: { onChanged: { addListener: (fn) => { placementStorageChanged = fn; } } },
+    permissions: { request: async ({ origins }) => {
+      if (grant && origins.includes('https://x.com/*')) xGranted = true;
+      return grant;
+    }, contains: async () => xGranted,
+      onAdded: { addListener() {} }, onRemoved: { addListener() {} } },
+    storage: { local: { get: async () => structuredClone(stored) },
+      onChanged: { addListener: (fn) => storageListeners.push(fn) } },
   };
   const wait = async (predicate) => { for (let i = 0; i < 100 && !predicate(); i++) await new Promise((done) => setTimeout(done, 0)); };
   try {
@@ -376,20 +414,32 @@ test('welcome page renders its notes and choice results as the exact English', a
     expect($('placementChoice').value).toBe('1');
     expect(window.document.activeElement).toBe($('openSettings'));
     expect($('suggestX').hidden).toBe(false);
+    expect($('keySetup').hidden).toBe(true);
+    $('localOnly').click();
+    await wait(() => $('choiceStatus').textContent.startsWith('Gemini is off.'));
+    expect($('keySetup').hidden).toBe(true);
+    expect($('backToSample').hidden).toBe(false);
+    expect($('suggestX').closest('[hidden]')).not.toBeNull();
+    $('backToSample').click();
+    expect(window.document.activeElement).toBe($('demoHeading'));
     $('onlySites').click();
-    await wait(() => $('choiceStatus').textContent !== '');
-    expect($('choiceStatus').textContent).toBe('Only sites you turn on selected. Open the popup on a site to allow it.');
+    await wait(() => $('choiceStatus').textContent.startsWith('You agreed.'));
+    expect($('keySetup').hidden).toBe(false);
+    expect($('backToSample').hidden).toBe(true);
+    expect($('suggestX').closest('[hidden]')).toBeNull();
+    expect($('choiceStatus').textContent).toBe('You agreed. Lang Weave reads only the sites you turn on. Open the popup on a site to turn it on.');
     $('allSites').click();
-    await wait(() => $('choiceStatus').textContent.startsWith('All'));
-    expect($('choiceStatus').textContent).toBe('All permitted sites selected. Sensitive sites still start off.');
+    await wait(() => $('choiceStatus').textContent.includes('allow in Chrome'));
+    expect($('choiceStatus').textContent).toBe('You agreed. Lang Weave reads the sites you allow in Chrome. Sensitive sites still start off.');
     grant = false;
     $('allSites').click();
     await wait(() => $('choiceStatus').textContent.startsWith('Chrome'));
-    expect($('choiceStatus').textContent).toBe('Chrome did not grant all-site access. Choose only sites you turn on, or try again.');
+    expect($('choiceStatus').textContent).toBe('Chrome did not allow all sites, so nothing changed. You agreed. Lang Weave reads the sites you allow in Chrome. Sensitive sites still start off.');
     saveOk = false;
     $('onlySites').click();
-    await wait(() => $('choiceStatus').textContent === 'Could not save your choice');
-    expect($('choiceStatus').textContent).toBe('Could not save your choice');
+    await wait(() => $('choiceStatus').textContent.startsWith('Could not save your answer'));
+    expect($('choiceStatus').textContent).toBe('Could not save your answer. Try again. You agreed. Lang Weave reads the sites you allow in Chrome. Sensitive sites still start off.');
+    stored.settings.newSitesEnabled = false;
     $('allowX').click();
     await wait(() => $('xStatus').textContent !== '');
     expect($('xStatus').textContent).toBe('Chrome did not grant x.com access.');
@@ -400,7 +450,7 @@ test('welcome page renders its notes and choice results as the exact English', a
     saveOk = true;
     $('allowX').click();
     await wait(() => $('xStatus').textContent.startsWith('x.com allowed'));
-    expect($('xStatus').textContent).toBe('x.com allowed. After setup, reload any open X page to start there.');
+    expect($('xStatus').textContent).toBe('x.com allowed. You can change its site setting from the popup on x.com.');
   } finally {
     globalThis.document = oldDocument;
     globalThis.chrome = oldChrome;

@@ -27,8 +27,9 @@ try {
     for (let i = 0; i < 100 && !(await chrome.storage.local.get('settings')).settings; i++)
       await new Promise((done) => setTimeout(done, 10));
     const { settings } = await chrome.storage.local.get('settings');
+    if (!settings) throw new Error('worker never wrote its startup settings');
     await chrome.storage.local.set({ settings: { ...settings, gradual: true, inlineRecall: true,
-      newWordsPerDay: 1, newSitesEnabled: true }, apiKey: 'synthetic-gradual-key', consentShown: true });
+      newWordsPerDay: 1, newSitesEnabled: true }, apiKey: 'synthetic-gradual-key', geminiConsent: { disclosure: 1, agreed: true } });
     globalThis.calls = [];
     globalThis.inlineActions = [];
     chrome.runtime.onMessage.addListener(({ type }) => {
@@ -60,11 +61,80 @@ try {
   await browser.route('https://reading.example/**', (route) => route.fulfill({ contentType: 'text/html',
     body: route.request().url().endsWith('/offscreen')
       ? '<main><div style="height:900px"></div><p id="offscreen">We discussed the question with friends every week.</p></main>' : html }));
+  // Distinct passages make the status case take the fresh model path and the reservation
+  // case create its own ticket. Both withdrawals use Chrome's actual permission events.
+  await browser.route('https://reading.example/withdrawn-status', (route) => route.fulfill({
+    contentType: 'text/html', body: '<main><p>We found the idea helpful for our walk today.</p></main>',
+  }));
+  async function withdrawDuring(write) {
+    await worker.evaluate((write) => {
+      const storage = chrome.storage.local;
+      const set = storage.set.bind(storage);
+      const probe = globalThis.withdrawalProbe = { failedRotations: 0, restore: () => { storage.set = set; } };
+      storage.set = async (values) => {
+        if (probe.release && Object.keys(values).length === 1 && Object.hasOwn(values, 'epoch')) {
+          probe.failedRotations++;
+          throw new Error('Fixture storage unavailable for permission revision');
+        }
+        const pending = values.recallReview?.learning?.pending;
+        if (pending?.length && !probe.ticket) {
+          probe.ticket = pending[0].ticket;
+          probe.until = pending[0].until;
+        }
+        const expected = write === 'reservation' ? pending?.length : values.modelStatus?.category === 'ok';
+        if (expected && !probe.release)
+          await new Promise((resolve) => { probe.release = resolve; });
+        return set(values);
+      };
+    }, write);
+    const withdrawn = await browser.newPage();
+    await withdrawn.goto(`https://reading.example/withdrawn-${write}`);
+    await worker.evaluate(async (write) => {
+      const origin = 'https://reading.example/*';
+      const probe = globalThis.withdrawalProbe;
+      for (let i = 0; i < 200 && !probe.release; i++) await new Promise((done) => setTimeout(done, 25));
+      if (!probe.release) throw new Error(`Reading never reached the ${write} write`);
+      const removed = (permissions) => {
+        if (!permissions.origins?.includes(origin)) return;
+        chrome.permissions.onRemoved.removeListener(removed);
+        probe.release();
+      };
+      chrome.permissions.onRemoved.addListener(removed);
+      if (!(await chrome.permissions.remove({ origins: [origin] }))) throw new Error('Chrome did not remove the grant');
+      for (let i = 0; i < 200; i++) {
+        const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: ['weave-sites'] });
+        if (!scripts.some((s) => s.matches.includes(origin))) return;
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      throw new Error('Revocation did not complete after releasing the write');
+    }, write);
+    assert.equal(await withdrawn.locator('.fw-word').count(), 0);
+    await withdrawn.close();
+    await grantReadingSite(browser, worker);
+    const result = await worker.evaluate(async () => {
+      const probe = globalThis.withdrawalProbe;
+      probe.restore();
+      const { recallReview } = await chrome.storage.local.get('recallReview');
+      return { stored: recallReview, ticket: probe.ticket, until: probe.until, failures: probe.failedRotations };
+    });
+    assert.ok(result.failures >= 2, 'both permission revision writes must fail');
+    assert.equal(result.stored?.learning.count ?? 0, 0);
+    assert.equal(result.stored?.cards['la idea'], undefined);
+    assert.equal(typeof result.ticket, 'string', `withdrawal during the ${write} write must exercise a real reservation`);
+    assert.ok(result.until > Date.now(), 'the old ticket must still be within its timer');
+    assert.ok(!result.stored?.learning.pending.some((p) => p.ticket === result.ticket),
+      `withdrawal during the ${write} write left an undelivered ticket`);
+    return result;
+  }
+  await withdrawDuring('status');
+  const withheld = await withdrawDuring('reservation');
+  const timeLeft = withheld.until - Date.now();
+  assert.ok(timeLeft > 0, 'regrant must finish before the abandoned reservation would expire');
   const page = await browser.newPage();
   const recall = await closedShadow(page, 'fw-recall-host');
   await page.goto('https://reading.example/one');
   const word = page.locator('#reading .fw-word');
-  await word.waitFor();
+  await word.waitFor({ timeout: timeLeft });
   await page.waitForFunction(() => document.querySelector('#reading .fw-word')?.getAttribute('data-fr') === 'la idea');
   assert.equal(await word.getAttribute('data-fr'), 'la idea');
   assert.equal(await word.getAttribute('title'), null); // first encounter is reading, not an immediate quiz
@@ -72,6 +142,10 @@ try {
   const first = await worker.evaluate(() => chrome.storage.local.get('recallReview').then((x) => x.recallReview));
   assert.equal(first.learning.count, 1);
   assert.ok(first.cards['la idea']);
+  assert.ok(!first.learning.pending.some((p) => p.ticket === withheld.ticket));
+  assert.ok(Date.now() < withheld.until,
+    'the new document must learn the word before the abandoned ticket would have expired');
+  console.log('PASS: after both permission revision writes failed, a new document used the slot before the abandoned ticket expired.');
   assert.ok((await worker.evaluate(() => globalThis.calls)).every((s) => !/doctor|Private form|Editable/.test(s)));
 
   await page.goto('https://reading.example/two');
@@ -323,6 +397,7 @@ try {
   assert.equal((await worker.evaluate(() => chrome.storage.local.get('recallReview').then((x) => x.recallReview))).cards['la idea'].reviews, 1);
   await page.close(); // stop the earlier reading page before resetting an introduction fixture
   await options.locator('#language').selectOption('es');
+  await options.locator('#placement').waitFor(); // wait for the saved Spanish settings to render
   await options.locator('#gradual').check();
   await options.locator('#newWordsPerDay').selectOption('2');
   await options.waitForFunction(async () => {
@@ -342,7 +417,9 @@ try {
     const page = await browser.newPage();
     await page.goto('https://reading.example/offscreen');
     const reserved = page.locator('#offscreen .fw-word');
-    await reserved.waitFor();
+    await reserved.waitFor({ timeout: 6000 }).catch((cause) => {
+      throw new Error(`${stage}: missing offscreen reservation`, { cause });
+    });
     // In quirks mode the root element can report the document's full height.
     const face = await reserved.evaluate((span) => ({
       offscreen: span.getBoundingClientRect().top >= window.innerHeight,
@@ -364,12 +441,70 @@ try {
     assert.equal(state.learning.count, 2);
     assert.ok(state.cards['la pregunta']);
     // The visible span sends a separate encounter write after the acknowledgement.
-    await options.waitForFunction(async () => {
-      const { recallReview } = await chrome.storage.local.get('recallReview');
-      return recallReview?.cards['la pregunta']?.seenCount === 1;
-    }, undefined, { polling: 50, timeout: 5000 });
+    for (let i = 0; i < 100 && !(await readReview()).cards['la pregunta']?.seenCount; i++)
+      await page.waitForTimeout(50);
+    assert.equal((await readReview()).cards['la pregunta']?.seenCount, 1);
     await page.close();
   };
+  await resetQuestion();
+  const redraw = await openOffscreen('dynamic paragraph');
+  const original = (await readReview()).learning.pending[0];
+  await redraw.page.locator('#offscreen').evaluate((p) => {
+    const copy = document.createElement('p');
+    copy.id = 'second-copy';
+    copy.textContent = p.textContent;
+    p.after(copy);
+  });
+  await redraw.page.locator('#second-copy .fw-word').waitFor({ timeout: 5000 });
+  await redraw.page.locator('#offscreen').evaluate((p) => p.remove());
+  await redraw.page.locator('#second-copy').evaluate((p) => { p.id = 'offscreen'; });
+  assert.deepEqual((await readReview()).learning.pending, [original]);
+  // The worker has already reused the ticket, but the second response has not
+  // reached the document yet. Removing the previous copy must not retire it.
+  await worker.evaluate(() => {
+    const storage = chrome.storage.local;
+    const set = storage.set.bind(storage);
+    storage.set = async (values) => {
+      if (values.modelStatus?.category === 'ok') {
+        storage.set = set;
+        await new Promise((resolve) => { globalThis.finishReoffer = resolve; });
+      }
+      return set(values);
+    };
+  });
+  await redraw.page.locator('#offscreen').evaluate((p) => {
+    const copy = document.createElement('p');
+    copy.id = 'replacement';
+    copy.textContent = 'We discussed the question with neighbors every week.';
+    p.after(copy);
+  });
+  await worker.evaluate(async () => {
+    for (let i = 0; i < 200 && !globalThis.finishReoffer; i++)
+      await new Promise((done) => setTimeout(done, 25));
+    if (!globalThis.finishReoffer) throw new Error('Missing reoffer status write');
+  });
+  await redraw.page.locator('#offscreen').evaluate((p) => p.remove());
+  await worker.evaluate(() => globalThis.finishReoffer());
+  await redraw.page.locator('#replacement .fw-word').waitFor({ timeout: 5000 });
+  await redraw.page.locator('#replacement').evaluate((p) => { p.id = 'offscreen'; });
+  assert.deepEqual((await readReview()).learning.pending, [original], 'replacement must retain the live ticket');
+  await scrollAndCheckIntroduction(redraw);
+
+  await resetQuestion();
+  const replaced = await openOffscreen('removed paragraph');
+  await replaced.page.locator('#offscreen').evaluate((p) => {
+    p.replaceChildren('The afternoon was quiet beside the lake.');
+  });
+  for (let i = 0; i < 60 && (await readReview()).learning.pending.length; i++)
+    await replaced.page.waitForTimeout(50);
+  const afterRemoval = await readReview();
+  assert.deepEqual(afterRemoval.learning.pending, [], 'last removed placeholder should release its slot');
+  assert.equal(afterRemoval.learning.count, 1);
+  assert.equal(afterRemoval.cards['la pregunta'], undefined);
+  await replaced.page.close();
+  const next = await openOffscreen('released slot in a new document');
+  await scrollAndCheckIntroduction(next);
+
   await resetQuestion();
   const offscreen = await openOffscreen('expired reservation');
   await worker.evaluate(async () => {

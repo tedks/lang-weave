@@ -7,7 +7,7 @@ const MAX_CAPTURE = 80;
 const MAX_WORDS = 5;
 const BLOCKED = 'a,button,input,textarea,select,option,form,label,nav,header,footer,code,pre,kbd,samp,script,style,noscript,iframe,object,embed,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="button"],[hidden],[aria-hidden="true"],[inert],[translate="no"],.notranslate,dialog:not([open])';
 const PROSE = 'p,li,blockquote,h1,h2,h3,h4,article,main,[data-testid="tweetText"]';
-const HIGH_STAKES = /\b(?:medical|medicine|healthcare|doctor|hospital|diagnos(?:e|is|ed|ing)|prescri(?:be|ption|bed|bing)|dosage|suicid(?:e|al)|self[ -]?harm|attorney|lawyer|legal|lawsuit|court|immigration status|financial|bank account|credit card|routing number|mortgage|loan|password|social security|medical record|tax return|investment advice|emergency room)\b/i;
+export const HIGH_STAKES = /\b(?:medical|medicine|healthcare|doctor|hospital|diagnos(?:e|is|ed|ing)|prescri(?:be|ption|bed|bing)|dosage|suicid(?:e|al)|self[ -]?harm|attorney|lawyer|legal|lawsuit|court|immigration status|financial|bank account|credit card|routing number|mortgage|loan|password|social security|medical record|tax return|investment advice|emergency room)\b/i;
 const SENSITIVE_PATH = /\/(?:login|signin|sign-in|checkout|payment|billing|settings|account|medical|patient|portal|banking)(?:\/|$)/i;
 
 export function capturePageAllowed({ url, title, settings, origins } = {}) {
@@ -20,7 +20,7 @@ export function capturePageAllowed({ url, title, settings, origins } = {}) {
   } catch { return false; }
 }
 
-function forbiddenAncestor(node) {
+export function forbiddenAncestor(node) {
   const element = node?.nodeType === 1 ? node : node?.parentElement;
   if (!element) return true;
   const view = element.ownerDocument?.defaultView || globalThis;

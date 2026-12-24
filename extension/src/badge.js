@@ -19,6 +19,7 @@ export function badgeAppearance(state, modelStatus, quotaState, keyEpoch, now = 
   if (state === 'key_rejected') return { text: '!', color: BADGE_ATTENTION, title: t('badge_key_rejected') };
   if (state === 'needs_site') return { text: '•', color: BADGE_ATTENTION, title: t('badge_needs_site') };
   if (state === 'paused') return { text: '–', color: BADGE_MUTED, title: t('badge_paused') };
+  if (state === 'local_only') return { text: '–', color: BADGE_MUTED, title: t('badge_local_only') };
   if (state === 'sensitive') return { text: '–', color: BADGE_MUTED, title: t('badge_sensitive') };
   if (state === 'site_off') return { text: '–', color: BADGE_MUTED, title: t('badge_site_off') };
   if (state === 'unavailable') return { text: '–', color: BADGE_MUTED, title: t('badge_unavailable') };
@@ -41,14 +42,14 @@ export function badgeAppearance(state, modelStatus, quotaState, keyEpoch, now = 
     title: clock ? t('badge_paused_until', clock) : t('badge_reading_paused') };
 }
 
-export function createBadge({ context, store, updatePending }) {
+export function createBadge({ context, store, updatePending, discovery }) {
   const generations = new Map();
   const writes = new Map();
   let nextGeneration = 0; // never reuse a token after a failed or removed refresh
 
   async function snapshot() {
     const [config, data] = await Promise.all([
-      context(), store.get(['keyEpoch', STATUS_KEY, QUOTA_STATE_KEY, 'consentShown']),
+      context(), store.get(['keyEpoch', STATUS_KEY, QUOTA_STATE_KEY]),
     ]);
     const stored = safeModelStatus(data[STATUS_KEY]);
     const budgetReached = stored?.category === 'local_budget' &&
@@ -65,8 +66,10 @@ export function createBadge({ context, store, updatePending }) {
       const [tab, { config, data, status }] = await Promise.all([
         chrome.tabs.get(tabId), sharedSnapshot || snapshot(),
       ]);
-      const state = updatePending() ? 'new' : readingState(config, tab.url, status, data.consentShown);
-      const badge = badgeAppearance(state, status, data[QUOTA_STATE_KEY], data.keyEpoch);
+      const state = updatePending() ? 'new' : readingState(config, tab.url, status);
+      const badge = state === 'working' && discovery?.visible(tab, config)
+        ? { text: '+', color: '#17664b', title: t('badge_discovery') }
+        : badgeAppearance(state, status, data[QUOTA_STATE_KEY], data.keyEpoch);
       const options = { tabId };
       const write = (writes.get(tabId) || Promise.resolve()).catch(() => {}).then(async () => {
         if (generations.get(tabId) !== generation) return;

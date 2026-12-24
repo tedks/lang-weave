@@ -38,12 +38,29 @@ const expandedCases = [
     'The night smelled of lilacs and cedar.', 'The night',
   ], negative: ['The night sky glowed above the northern ridge.', 'The night'] },
 ];
+const everydayCases = [
+  { form: 'el tren', gloss: 'the train', rendered: 'El tren', positive: [
+    'The train pulled up beside the platform.', 'The train',
+  ], negative: ['The train station reopened early this morning.', 'The train'] },
+  { form: 'el agua', gloss: 'the water', rendered: 'agua', positive: [
+    'She poured some water into a pitcher.', 'water',
+  ], negative: ['We should water the seedlings before leaving.', 'water'] },
+];
+const topicCases = [
+  { form: 'la guitarra', gloss: 'the guitar', rendered: 'guitarra', positive: [
+    'She tuned her guitar beside the stage.', 'guitar',
+  ], negative: ['The poster read “guitar lessons for everyone” in bold.', 'guitar'] },
+  { form: 'la ciencia', gloss: 'the science', rendered: 'Ciencia', positive: [
+    'Science helps us understand distant galaxies.', 'Science',
+  ], negative: ['Science fiction often explores distant galaxies.', 'Science'] },
+];
 const host = 'prose.example';
 const origin = `https://${host}`;
 
-for (const [gradual, level] of [[false, 1], [true, 1], [false, 2], [true, 2]]) {
-  // Five due cards pause fresh introductions. Each tier uses its own fresh profile.
-  const cases = [windowPanes, ...(level === 1 ? beginnerCases : expandedCases)];
+// Five due cards pause fresh introductions. Keep each group in its own profile.
+const groups = [[1, [windowPanes, ...beginnerCases]], [2, [windowPanes, ...expandedCases]],
+  [1, everydayCases], [2, topicCases]];
+for (const gradual of [false, true]) for (const [level, cases] of groups) {
   const routes = new Map(cases.map((example, index) => [`${origin}/reading/${index}`, example]));
   const profile = await mkdtemp(join(tmpdir(), 'lang-weave-prose-'));
   let context;
@@ -100,7 +117,7 @@ for (const [gradual, level] of [[false, 1], [true, 1], [false, 2], [true, 2]]) {
       await chrome.storage.local.set({ settings: { ...settings, gradual, newWordsPerDay: 10, newSitesEnabled: false,
         siteOverrides: { [host]: true } },
         ...(level === 2 ? { spanishPlacement: 2 } : {}),
-        apiKey: 'synthetic-prose-key', consentShown: true });
+        apiKey: 'synthetic-prose-key', geminiConsent: { disclosure: 1, agreed: true } });
     }, { cases, gradual, host, level });
     // Chromium's extensions manager records the grant. The extension activates the
     // same optional origin through its permission API in the disposable profile.

@@ -153,6 +153,21 @@ try {
   await installProvider(worker, true);
   assert.equal(await worker.evaluate((pattern) => chrome.permissions.contains({ origins: [pattern] }), pattern), true);
 
+  // The choice 0.15.7 saved is not an answer to the current explanation: the granted site sends nothing until this
+  // reader agrees on the welcome page.
+  const unanswered = await context.newPage();
+  await unanswered.goto(`${origin}/his`);
+  const asked = await context.newPage();
+  await asked.goto(welcomeUrl);
+  await asked.locator('#askAgain').waitFor();
+  await unanswered.waitForTimeout(800); // past the content script's batching delay
+  assert.deepEqual(await worker.evaluate(() => globalThis.legacyRequests), []);
+  assert.equal(await unanswered.locator('#passage').textContent(), prose.negative);
+  await unanswered.close();
+  await asked.getByRole('button', { name: /^Agree and use only sites I turn on/ }).click();
+  await asked.getByRole('status').getByText(/^You agreed\./).waitFor();
+  await asked.close();
+
   const updated = await readPair(context, worker);
   assert.notEqual(updated.key.split(':')[1], old.key.split(':')[1], 'the version changed the reading revision');
   assert.deepEqual(updated.entry.s, []);
@@ -162,7 +177,7 @@ try {
   const { [old.key]: historicCache, ...after } = retained;
   assert.deepEqual(historicCache, old.entry);
   assert.deepEqual(after, before);
-  console.log(`PASS: public 0.15.7 → ${candidate.version} in the same disposable Chrome profile. The cached his → hola survived storage but the new revision bypassed it. The new rejected result was cached, hello still rendered, and the historical card and site grant survived.`);
+  console.log(`PASS: public 0.15.7 → ${candidate.version} in the same disposable Chrome profile. The cached his → hola survived storage but the new revision bypassed it. The new rejected result was cached, hello still rendered, and the historical card and site grant survived. Nothing was sent until the reader agreed to the current explanation.`);
 } finally {
   await context?.close();
   await rm(scratch, { recursive: true, force: true });
