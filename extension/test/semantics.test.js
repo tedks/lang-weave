@@ -84,6 +84,11 @@ describe('semantic source protections', () => {
     // The same list still places an ordinary word, and a lowercase word after "vs.".
     expect(kept('We met at the park yesterday.', 'park', 'parque', '', list)).toHaveLength(1);
     expect(kept('It was cats vs. dogs yesterday.', 'dogs', 'perros', '', list)).toHaveLength(1);
+    for (const [text, o, f] of [
+      ['We met Martin Luther King Jr. We walked home together.', 'walked', 'caminamos'],
+      ['We met Mr. Johnson Sr. She bought a book today.', 'bought', 'compró'],
+      ['We thanked Sr. Rose yesterday.', 'yesterday', 'ayer'],
+    ]) expect(kept(text, o, f, '', [W(f, o)])).toHaveLength(1);
     // Only a whole abbreviation counts: "belt." and "dreamt." end ordinary sentences.
     expect(kept('We bought a belt. Now we rest.', 'Now', 'ahora', '', list)).toHaveLength(1);
     expect(kept('She dreamt. Now we rest.', 'Now', 'ahora', '', list)).toHaveLength(1);

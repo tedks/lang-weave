@@ -152,9 +152,9 @@ const LINE_BREAK = /[\r\n\u2028\u2029]/u;
 // A capital after these is name-like: Lt. Park, Mt. Hope, Man vs. Food, King Jr. Day. Jr. and Sr. can also end a
 // sentence, so only the name guard reads this list; sentenceStart still decides casing and verb context.
 const BEFORE_NAME = /\b(?:Jr|Sr|Lt|Capt|Mt|vs)\.\s*$/iu;
-const nameToken = (t, text, allowDialogue) => !!t && /^\p{Lu}/u.test(t.raw) && !/^I(?:['’]|$)/u.test(t.raw) &&
+const nameToken = (t, text, allowDialogue, candidate = false) => !!t && /^\p{Lu}/u.test(t.raw) && !/^I(?:['’]|$)/u.test(t.raw) &&
   !/^O\.?K\.?$/u.test(t.raw) &&
-  (BEFORE_NAME.test(String(text).slice(0, t.start)) || !sentenceStart(text, t.start, { allowDialogue }));
+  (candidate && BEFORE_NAME.test(String(text).slice(0, t.start)) || !sentenceStart(text, t.start, { allowDialogue }));
 
 function tokenBefore(text, ts, at) {
   const previous = ts[at - 1];
@@ -231,7 +231,7 @@ export function sourceIssue(text, from, to, original, { allowQuoted = false, lan
   if (first < 0 || last < first) return ''; // DOM locator will reject an inexact anchor.
   const prev = ts[first - 1], next = ts[last + 1];
   const o = ts.slice(first, last + 1).map((t) => t.value).join(' ');
-  if (nameToken(ts[first], text, allowQuoted) || (first === last && nameToken(prev, text, allowQuoted) &&
+  if (nameToken(ts[first], text, allowQuoted, true) || (first === last && nameToken(prev, text, allowQuoted) &&
     /^\s*$/u.test(text.slice(prev.end, from)) && !FUNCTION_WORDS.has(o))) return 'name';
   if (language === GUARANI_STARTER && first === last && typeof target === 'string' &&
     GUARANI_NOUN_ANCHORS.get(target.toLowerCase()) === o && clearVerbContext(text, ts, first, allowQuoted)) return 'verbContext';
