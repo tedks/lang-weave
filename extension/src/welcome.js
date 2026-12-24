@@ -25,17 +25,22 @@ export function allowSuggestedX({ request, save }) {
   return request().then((granted) => granted ? save() : false);
 }
 
-if (typeof document !== 'undefined') {
+function mountWelcome() {
+  // Chrome reports the initially loaded URL to the worker even after replaceState.
+  // Reload the canonical page once, carrying only the requested focus in this history entry.
+  const view = document.defaultView;
+  const { hash, pathname, search } = view.location;
+  if (hash === '#demoHeading' || hash === '#privacyHeading') {
+    view.history.replaceState({ welcomeSection: hash }, '', pathname + search);
+    view.location.reload();
+    return;
+  }
+  const section = view.history.state?.welcomeSection;
+  if (section) view.history.replaceState(null, '');
   localize();
   const placementPanel = document.getElementById('placement');
   if (placementPanel) mountPlacement(placementPanel);
-}
-if (typeof document !== 'undefined' && document.getElementById('demo')) {
-  // Jump links are navigation only. Restore Welcome's exact sender URL before any worker message.
-  const view = document.defaultView;
-  const section = view.location.hash;
-  if (section === '#demoHeading' || section === '#privacyHeading')
-    view.history.replaceState(null, '', view.location.pathname + view.location.search);
+  if (!document.getElementById('demo')) return;
   const demoHeading = document.getElementById('demoHeading');
   const privacyHeading = document.getElementById('privacyHeading');
   const back = document.getElementById('backToSample');
@@ -174,3 +179,5 @@ if (typeof document !== 'undefined' && document.getElementById('demo')) {
   }
   document.getElementById('openSettings').addEventListener('click', () => { void chrome.runtime.openOptionsPage(); });
 }
+
+if (typeof document !== 'undefined') mountWelcome();
