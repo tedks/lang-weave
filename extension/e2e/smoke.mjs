@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { chromium, chromiumBinary, extensionRoot, grantReadingSite, waitForExtensionWorker } from './browser.mjs';
 
-const beginnerSpanishWords = 48;
+const beginnerSpanishWords = 142;
 const firstReviewBatch = 5;
 const spanishAfterIntroduction = `3 due · ${beginnerSpanishWords - firstReviewBatch} available to add`;
 
@@ -191,7 +191,7 @@ try {
   await words.waitForLoadState();
   assert.equal(new URL(words.url()).pathname, '/src/words.html');
   assert.equal(new URL(words.url()).search, '');
-  await words.locator('#count').getByText('233 words').waitFor(); // the full pack, nothing started
+  await words.locator('#count').getByText('451 words').waitFor(); // the full pack, nothing started
   assert.equal(await words.locator('#headline').textContent(), 'No words verified yet');
   assert.equal(await popup.locator('h1').textContent(), 'Lang Weave');
   assert.match(await popup.locator('#operation').textContent(), /^(On$|Off on this site\.)/);

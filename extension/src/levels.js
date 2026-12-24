@@ -202,9 +202,9 @@ export function validateSwaps(level, swaps, sharedWords, language = 'es', { text
     // by stemming its gloss; explicit plural entries remain valid. Keep generic verb inflections.
     if (!hit || !(hit.anchors ? hit.anchors.some((anchor) => cleanEn(anchor) === cleanEn(o)) :
       glossMatches(o, hit.en, { inflections: language === 'es' && legacyInflects(hit) }))) continue;
-    // A definite Spanish noun cannot replace the whole indefinite English phrase.
-    // The bare-noun fallback below would otherwise drop "a/an" from the sentence.
-    if (language === 'es' && DEFINITE_RE.test(hit.word) && /^(?:a|an)\s/i.test(o)) continue;
+    // Stripping an English lead word must not let a noun swallow an indefinite
+    // article, a preposition or an infinitive marker ("to train" -> "tren").
+    if (language === 'es' && DEFINITE_RE.test(hit.word) && /^(?:a|an|to)\s/i.test(o)) continue;
     // "my problem" -> "my el problema", "the answer" -> "the la respuesta": when the English article (or a
     // possessive) stays outside the swap, use the bare noun.
     const bare = language === 'es' ? bareSpanishTarget(hit.canon) : exactFr(hit.canon);

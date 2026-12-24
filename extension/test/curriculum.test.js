@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, test } from 'bun:test';
 import { L1_WORDS, L2_WORDS, MAX_PACK_ROWS, assertPackAnchors, exactFr, glossMatches, legacyInflects, normalizeFr,
   validateSwaps, wordsForLevel } from '../src/levels.js';
-import { englishAnchors } from '../src/catalog.js';
+import { anchorCollisionKey, englishAnchors } from '../src/catalog.js';
 import { selectWorkingSet } from '../src/adaptive.js';
 import { buildSystemPrompt } from '../src/prompt.js';
 import { cleanReview } from '../src/review.js';
@@ -12,6 +12,8 @@ import { scopedStorage } from '../src/scope.js';
 import { cleanPersonal, personalWords } from '../src/personal.js';
 import { personalReview } from '../src/review-state.js';
 import { createContext } from '../src/worker-context.js';
+import { EXPANDED_PLACEMENT_WORDS, L2_EXTRA } from '../src/vocabulary.js';
+import { FRESH_INSTALL_SETTINGS } from '../src/settings.js';
 
 const OLD_EXPANDED = 147;
 const BEGINNER_CORE = 30;
@@ -22,16 +24,16 @@ const additions = () => L2_WORDS.slice(OLD_EXPANDED);
 const clothing = () => L1_WORDS.slice(BEGINNER_CORE, FORMER_BEGINNER);
 
 test('the original Beginner and Expanded entries retain their forms, glosses, hints and order', () => {
-  expect(L1_WORDS).toHaveLength(48);
-  expect(L2_WORDS).toHaveLength(233);
+  expect(L1_WORDS).toHaveLength(142);
+  expect(L2_WORDS).toHaveLength(451);
   expect(createHash('sha256').update(JSON.stringify(L1_WORDS.slice(0, FORMER_BEGINNER))).digest('hex'))
     .toBe('16c616741e36f3b789e0c16c517b737700c331aeb4d021ab73e1510b7af44e61');
-  expect(createHash('sha256').update(JSON.stringify(L2_WORDS)).digest('hex'))
+  expect(createHash('sha256').update(JSON.stringify(L2_WORDS.slice(0, 233))).digest('hex'))
     .toBe('a44ea47d7d08af82953069925afad6776bd7bcaa5629d24d2e3c33ca5a1241c3');
   expect(hash(L1_WORDS.slice(0, BEGINNER_CORE))).toBe('95c5d607d1146c6e6d974d7829dfbe960fd24079b38066157be6ec98621ced37');
   expect(createHash('sha256').update(JSON.stringify(L2_WORDS.slice(0, FORMER_EXPANDED))).digest('hex'))
     .toBe('46761799be8dbbd3ba8992ab6ac583a8aed049538c0b4888ba5fdaafce36d4f2');
-  expect(L2_WORDS.slice(FORMER_EXPANDED)).toEqual(clothing());
+  expect(L2_WORDS.slice(FORMER_EXPANDED, 233)).toEqual(clothing());
   expect(hash(L2_WORDS.slice(0, OLD_EXPANDED))).toBe('5f3fd6cc79a5bef41112c202422076abc7b482ab27673a27f9f7caafe780c6d1');
   expect(L2_WORDS.slice(0, OLD_EXPANDED).map((w) => w.fr)).toContain('el gato');
   expect(additions().map((w) => w.fr)).toContain('la ventana');
@@ -92,16 +94,19 @@ test('clothing swaps use the listed sense, number, article, and accent', () => {
   expect(swap('She said "the suitcase" twice.', 'the suitcase', 'la maleta')).toBeUndefined();
 });
 
-test('an earlier personal term keeps its review history when a bundled addition collides', async () => {
+test.each([
+  ['suitcase', 'maleta', 'la maleta', FORMER_EXPANDED],
+  ['train', 'tren', 'el tren', 233],
+])('an earlier personal term for %s keeps its history after a bundled collision', async (source, target, form, size) => {
   const uuid = '4ad9f9d5-cd0a-4c47-a918-05a20b528109';
   const id = `personal:es:${uuid}`;
   const card = { due: 1800000000000, interval: 7, reviews: 3 };
   const history = { version: 1, cards: { [id]: card } };
-  const saved = { version: 1, entries: [{ uuid, id, language: 'es', source: 'suitcase',
-    target: 'maleta', sense: 'suitcase', direction: 'en-to-target' }], history: { es: history } };
+  const saved = { version: 1, entries: [{ uuid, id, language: 'es', source,
+    target, sense: source, direction: 'en-to-target' }], history: { es: history } };
   const store = memoryStorage({ settings: { gradual: true }, personalVocabularyV1: saved });
   const before = structuredClone(saved);
-  expect(personalWords(cleanPersonal(saved, true), 'es', L2_WORDS.slice(0, FORMER_EXPANDED))[0].reviewOnly)
+  expect(personalWords(cleanPersonal(saved, true), 'es', L2_WORDS.slice(0, size))[0].reviewOnly)
     .toBe(false);
 
   const previousChrome = globalThis.chrome;
@@ -111,8 +116,8 @@ test('an earlier personal term keeps its review history when a bundled addition 
     const { context } = createContext({ store, ready: Promise.resolve(), worker: {} });
     const ctx = await context();
     expect(ctx.activePersonal[0]).toMatchObject({ entry: { id }, reviewOnly: true });
-    expect(ctx.words.some((word) => word.fr === 'la maleta' || word.entryId === id)).toBe(false);
-    expect(ctx.allWords.some((word) => word.fr === 'la maleta')).toBe(true);
+    expect(ctx.words.some((word) => word.fr === form || word.entryId === id)).toBe(false);
+    expect(ctx.allWords.some((word) => word.fr === form)).toBe(true);
     const review = personalReview(ctx);
     expect(review.words.some((word) => word.fr === id)).toBe(true);
     expect(review.state.cards[id]).toEqual(card);
@@ -215,3 +220,54 @@ test('an Expanded upgrade retains Spanish ratings, budget and events without cro
   expect(all['lang:fr:v1:recallReview']).toEqual(foreign);
   expect(all['lang:fr:v1:readingEvents']).toEqual([{ word: 'livre', kind: 'seen', day: '2026-10-20' }]);
 });
+
+test('new Spanish concepts each have one unique anchor and target after stripping articles', () => {
+  const old = L2_WORDS.slice(0, 233);
+  const added = L2_WORDS.slice(233);
+  expect(added.slice(0, 94)).toEqual(L1_WORDS.slice(48));
+  expect(added.slice(94)).toEqual(L2_EXTRA.slice(185));
+  expect(EXPANDED_PLACEMENT_WORDS.slice(233)).toEqual([...added.slice(94), ...added.slice(0, 94)]);
+  const bare = ({ fr }) => normalizeFr(fr.replace(/^(?:el|la|los|las|un|una|unos|unas) /, ''));
+  const seen = new Set(old.map(bare));
+  for (const word of added) {
+    expect(seen.has(bare(word)), word.fr).toBe(false);
+    seen.add(bare(word));
+    const anchors = englishAnchors(word);
+    expect(new Set(anchors.map(anchorCollisionKey)).size).toBe(1);
+    for (const anchor of anchors) {
+      expect(old.find((w) => glossMatches(anchor, w.en, { inflections: legacyInflects(w) })), anchor).toBeUndefined();
+    }
+  }
+  assertPackAnchors(added);
+});
+
+// Probe each concept separately so the four-fresh-word cap cannot hide a
+// reachable entry. This is an inventory check, not a natural prose benchmark.
+test.each([1, 2])('Spanish level %i keeps every previously selectable sense and adds new ones', (level) => {
+  const words = level === 1 ? L1_WORDS : EXPANDED_PLACEMENT_WORDS;
+  const now = Date.parse('2026-11-23T12:00:00Z');
+  const settings = level === 1 ? FRESH_INSTALL_SETTINGS : { ...FRESH_INSTALL_SETTINGS, spanishPlacement: 2 };
+  // Count a family once even when gender, number or degree changes the
+  // English prompt. Review still needs separate answers for these forms.
+  const family = new Map([
+    ['la hermana', 'el hermano'], ['la abuela', 'el abuelo'], ['todos', 'todo'],
+    ['mejor', 'bueno'], ['peor', 'malo'], ['la hija', 'el hijo'], ['la tía', 'el tío'],
+  ]);
+  const check = (catalog) => {
+    const state = cleanReview(null, catalog, now);
+    const missing = catalog.filter((word) => !englishAnchors(word).some((o) => {
+      const text = `We discussed ${o} near the entrance.`;
+      const selected = selectWorkingSet({ batch: [{ id: 'one', text }], words: catalog, scope: 'es',
+        state, settings, now, day: '2026-11-23', level, language: 'es' });
+      return validateSwaps(level, [{ o, f: word.fr }], selected, 'es', { text })
+        .some((s) => s.word === word.fr && s.status === 'new');
+    }));
+    // "only" and "free" are shared. The separate "alone" anchor still reaches solo.
+    expect(missing.map((w) => w.fr)).toEqual(level === 1 ? [] : ['solamente', 'libre', 'gratis']);
+    const reachable = catalog.filter((word) => !missing.includes(word));
+    return { forms: reachable.length, families: new Set(reachable.map(({ fr }) => family.get(fr) || fr)).size };
+  };
+  expect(check(words.slice(0, level === 1 ? 48 : 233))).toEqual(level === 1
+    ? { forms: 48, families: 48 } : { forms: 230, families: 225 });
+  expect(check(words)).toEqual(level === 1 ? { forms: 142, families: 140 } : { forms: 448, families: 441 });
+}, 30000);

@@ -1227,7 +1227,7 @@ describe('the popup, badge and Settings', () => {
         runtime: { id: ID, getManifest: () => ({ version: '0.17.0' }), sendMessage: async ({ type }) => {
           if (type !== 'status') throw new Error('Progress is not part of this test');
           return { config: { consent, settings: cleanSettings({ newSitesEnabled: true }), language: 'es', hasKey: true, origins: [] },
-            update: '', languages: [{ code: 'es', name: 'Spanish' }], words: 48, review: { due: 0, new: 48 },
+            update: '', languages: [{ code: 'es', name: 'Spanish' }], words: 142, review: { due: 0, new: 142 },
             pastedKey: true, modelStatus: null };
         } },
         storage: { onChanged: event() },
@@ -1236,7 +1236,7 @@ describe('the popup, badge and Settings', () => {
       };
       await import(`../src/options.js?consent-${++pages}`);
       const $ = (id) => window.document.getElementById(id);
-      await until(() => $('wordInfo').textContent === '48 Spanish words', 'Settings');
+      await until(() => $('wordInfo').textContent === '142 Spanish words', 'Settings');
       expect($('consentNote').textContent).toBe(note);
       for (const id of ['testKey', 'addLanguage', 'newSitesEnabled']) expect([id, $(id).disabled]).toEqual([id, !agreed]);
       expect([$('saveKey').disabled, $('removeKey').disabled]).toEqual([false, false]); // both are local
