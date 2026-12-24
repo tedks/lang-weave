@@ -34,6 +34,8 @@ async function checkSample(page, { name, tag, targets, source, firstSource }) {
   const first = demo.getByRole('button', { name: targets[0], exact: true });
   const gloss = page.locator('.fw-gloss.fw-gloss-on');
   await first.waitFor();
+  const progress = page.locator('#demoProgress');
+  assert.equal(await progress.textContent(), `0 of ${targets.length} words flipped`);
   assert.equal(await picker.locator('option:checked').textContent(), name);
   assert.equal(await demo.getAttribute('lang'), 'en');
   assert.deepEqual(await words.allTextContents(), targets);
@@ -62,8 +64,10 @@ async function checkSample(page, { name, tag, targets, source, firstSource }) {
   await gloss.waitFor({ state: 'detached' });
   await page.keyboard.press('Space');
   assert.equal(await first.getAttribute('lang'), tag);
+  assert.equal(await progress.textContent(), `1 of ${targets.length} words flipped`);
   for (const word of await words.all()) await word.click();
   assert.equal(await demo.textContent(), source);
+  assert.match(await progress.textContent(), /Try another passage or practice your own text/);
 }
 
 async function openParagraph(context, entry, url) {
@@ -163,11 +167,23 @@ async function checkParagraph(context, worker, id) {
   assert.equal(context.pages().some((p) => p.url() === `${base}paragraph.html`), false);
   const popup = await context.newPage();
   await popup.goto(`${base}popup.html`);
+  await popup.locator('#operation').getByText(/Reading is paused/).waitFor();
+  await popup.getByText('No key or site access needed.', { exact: true }).waitFor();
   const before = await worker.evaluate(async () => ({
     local: await chrome.storage.local.get(null), sync: await chrome.storage.sync.get(null),
     session: await chrome.storage.session.get(null), permissions: await chrome.permissions.getAll(),
   }));
   assert.equal(before.local.apiKey, undefined);
+  const [sample] = await Promise.all([context.waitForEvent('page'),
+    popup.getByRole('link', { name: 'Read a sample' }).press('Enter')]);
+  await sample.locator('#demoHeading:focus').waitFor();
+  assert.equal(sample.url(), `${base}welcome.html`);
+  await sample.locator('#demo .fw-word').first().waitFor();
+  assert.equal(await sample.locator('#keySetup').isHidden(), true);
+  // A fragment in Chrome's sender URL would silently lose access to the Welcome worker routes.
+  await sample.locator('#placement > summary').press('Enter');
+  await sample.locator('#placement fieldset:enabled').waitFor();
+  await sample.close();
   await worker.evaluate(() => {
     self.paragraphWorkerCalls = 0;
     const observe = (sender) => {
@@ -325,7 +341,9 @@ try {
   const sampleState = await worker.evaluate(() => chrome.storage.local.get(null));
   await checkSample(page, spanish);
   const passage = passageFor(page);
-  await passage.selectOption({ label: 'Packing for the train' });
+  await page.getByRole('button', { name: 'Next passage' }).press('Enter');
+  assert.equal(await passage.locator('option:checked').textContent(), 'Packing for the train');
+  assert.equal(await page.locator('#demo .fw-word').first().evaluate((el) => el === document.activeElement), true);
   await checkSample(page, { ...spanish, firstSource: 'the sweater',
     targets: ['el suéter', 'la pulsera', 'la maleta', 'mañana'],
     source: 'Before the train arrived, I folded the sweater and tucked it beside the bracelet in the suitcase. We leave for the coast tomorrow.' });
@@ -559,11 +577,33 @@ try {
   await options.locator('#newSitesEnabled[disabled]').waitFor();
   await options.locator('#welcomeLink').waitFor({ state: 'visible' });
   assert.match(await options.locator('#newSitesEnabled').locator('..').textContent(), /first choice on the welcome page/);
-  const reopenedPromise = context.waitForEvent('page', { predicate: (p) => p.url() === welcomeUrl });
-  await popup.locator('#openWelcome').click();
-  const reopened = await reopenedPromise;
+  const [reopened] = await Promise.all([context.waitForEvent('page'),
+    popup.getByRole('link', { name: 'Review privacy choices' }).press('Enter')]);
+  await reopened.locator('#privacyHeading:focus').waitFor();
+  assert.equal(reopened.url(), welcomeUrl);
+  await reopened.locator('#localOnly').press('Enter');
+  await reopened.locator('#choiceStatus').getByText(/^Gemini is off/).waitFor();
+  assert.equal(await reopened.locator('#keySetup').isHidden(), true);
+  await reopened.locator('#backToSample').press('Enter');
+  await reopened.locator('#demoHeading:focus').waitFor();
+  await popup.reload();
+  await popup.locator('#operation').getByText(/^Gemini is off/).waitFor();
+  await popup.getByRole('link', { name: 'Read a sample' }).waitFor();
+  const localPractice = await openParagraph(context, options, practiceUrl);
+  await localPractice.getByRole('button', { name: 'Use example' }).click();
+  await localPractice.getByRole('button', { name: 'Find words' }).click();
+  await localPractice.getByRole('button', { name: 'Practice this word' }).click();
+  await localPractice.locator('#preview .fw-word').waitFor();
+  await localPractice.close();
+  const local = await worker.evaluate(() => chrome.storage.local.get(['settings', 'geminiConsent', 'apiKey', 'recallReview', 'spanishPlacement']));
+  assert.deepEqual(local, { settings: placed.settings, geminiConsent: { disclosure: 1, agreed: false },
+    spanishPlacement: placed.spanishPlacement });
+  assert.deepEqual(await worker.evaluate(() => chrome.permissions.getAll()), permissions);
+  assert.deepEqual(networkRequests, []);
+  console.log('PASS: sample and privacy links reach separate sections. Local-only practice keeps placement, reviews and site access intact.');
   await reopened.getByRole('button', { name: /^Agree and use only sites I turn on/ }).click();
   await reopened.getByRole('status').getByText(/^You agreed\. Lang Weave reads only the sites you turn on/).waitFor();
+  await reopened.locator('#keySetup').getByText(/save a Gemini key in Settings/).waitFor();
   const after = await worker.evaluate(() => chrome.storage.local.get(['settings', 'consentShown', 'geminiConsent']));
   assert.equal(after.consentShown, true); // builds before 0.17.0 read only this
   assert.deepEqual(after.geminiConsent, { disclosure: 1, agreed: true });
@@ -787,6 +827,49 @@ try {
 
   assert.deepEqual(networkRequests, []);
   console.log('PASS: Spanish and Guaraní sample matching, focus, hover and flip; returning bundled selection, generated-pack fallback, and only-sites consent without a network request.');
+
+  // Simulate opening the popup over an ordinary article without navigating to a website.
+  const articlePopup = await context.newPage();
+  await articlePopup.addInitScript(() => {
+    chrome.tabs.query = async () => [{ id: 42, url: 'https://reading.example/article' }];
+  });
+  await articlePopup.goto(popup.url());
+  await articlePopup.locator('#operation').getByText(/save a Gemini key in Settings/).waitFor();
+  assert.equal(await articlePopup.locator('#siteEnabled').isChecked(), false);
+  const learning = () => worker.evaluate(async () => {
+    const data = await chrome.storage.local.get(null);
+    return Object.fromEntries(Object.entries(data).filter(([key]) =>
+      ['settings', 'spanishPlacement', 'geminiConsent', 'recallReview'].includes(key) || key.endsWith(':recallReview')));
+  });
+  const kept = await learning();
+  await worker.evaluate(() => {
+    self.keyTests = [];
+    self.fetch = async (_url, init) => {
+      if (init.headers['x-goog-api-key'] !== 'synthetic-welcome-key') throw new Error('Unexpected fixture key');
+      self.keyTests.push(JSON.parse(init.body).contents);
+      return Response.json({});
+    };
+  });
+  await options.locator('#jumpToKey').press('Enter');
+  await options.locator('#apiKey:focus').fill('synthetic-welcome-key');
+  await options.locator('#saveKey').click();
+  await options.locator('#keyFeedback').getByText('Saved ✓', { exact: true }).waitFor();
+  assert.equal(await options.locator('#apiKey').inputValue(), '');
+  assert.deepEqual(await worker.evaluate(() => self.keyTests), []);
+  await options.locator('#testKey').click();
+  await options.locator('#keyFeedback').getByText('Key works.', { exact: true }).waitFor();
+  await articlePopup.reload();
+  await articlePopup.locator('#operation').getByText(/Turning it on sends its readable text to Gemini/).waitFor();
+  await articlePopup.getByRole('link', { name: 'Practice a paragraph' }).waitFor();
+  assert.equal(await articlePopup.locator('#siteEnabled').isChecked(), false);
+  await options.locator('#removeKey').click();
+  await options.locator('#keyFeedback').getByText('Key removed.', { exact: true }).waitFor();
+  await options.locator('#jumpToKey').waitFor();
+  assert.deepEqual(await worker.evaluate(() => self.keyTests), [[{ role: 'user', parts: [{ text: 'Reply OK.' }] }]]);
+  assert.deepEqual(await learning(), kept);
+  assert.deepEqual(await worker.evaluate(() => chrome.permissions.getAll()), permissions);
+  assert.deepEqual(networkRequests, []);
+  console.log('PASS: synthetic key save, explicit mocked test and removal preserved consent, settings, reviews and grants. The article popup still requires site access.');
 } finally {
   try { await context?.close(); } finally { await rm(scratch, { recursive: true, force: true }); }
 }

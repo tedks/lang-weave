@@ -55,9 +55,13 @@ try {
         siteOverrides: { 'reading.example': true } },
       apiKey: 'synthetic-discovery-key',
       recallReview: { version: 1, cards: {
-        'la idea': { due: later, interval: 7, reviews: 4 },
+        'la idea': { due: later, interval: 7, reviews: 4, familiar: true, maintenance: true },
         y: { due: later, interval: 21, reviews: 5, familiar: true, maintenance: true },
       }, learning: { day: '', count: 0, pending: [] } },
+      personalVocabularyV1: { version: 1, revision: 1, entries: [{
+        uuid: crypto.randomUUID(), language: 'es', source: 'loom', target: 'telar',
+        sense: 'frame for weaving', direction: 'en-to-target', archived: true, createdAt: Date.now(),
+      }] },
     });
     globalThis.calls = [];
     globalThis.batches = [];
@@ -144,6 +148,14 @@ try {
     await welcome.evaluate(() => chrome.extension.getViews({ type: 'popup' })[0]?.close());
     await until(() => welcome.evaluate(() => !chrome.extension.getViews({ type: 'popup' }).length), 'popup close');
   }
+  async function toggleDiscovery(on) {
+    await openPopup();
+    assert.equal((await popup('pageDiscovery'))?.checked, !on, 'previous discovery setting');
+    await popup('pageDiscovery', true);
+    await until(async () => !!(await stored('settings')).pageDiscovery === on, 'save discovery setting');
+    await closePopup();
+    await checkCount();
+  }
   async function request(name, text, discovery = true) {
     await visit(name, text);
     const body = await until(() => worker.evaluate(() => globalThis.reply && calls.at(-1)), name + ' request');
@@ -156,31 +168,29 @@ try {
     assert.deepEqual(passages.map((p) => p.text), [text]);
     return { id: passages[0].id, prompt: systemInstruction.parts[0].text };
   }
-  async function respond({ id }, offer, swaps = []) {
-    const body = { passages: [{ id, swaps }], discovery: { id, ...offer } };
-    await worker.evaluate((text) => {
-      globalThis.reply(text);
-      delete globalThis.reply;
-    }, JSON.stringify(body));
+  const reply = (text) => worker.evaluate((text) => {
+    globalThis.reply(text);
+    delete globalThis.reply;
+  }, text);
+  const respond = ({ id }, offer, swaps = []) =>
+    reply(JSON.stringify({ passages: [{ id, swaps }], discovery: { id, ...offer } }));
+  async function noOffer() {
+    await openPopup();
+    assert.equal(await popup('keepDiscovery'), null, reading.url());
+    await closePopup();
+    await badge('', 'Lang Weave is on here');
+    await checkCount();
   }
   const filler = { o: 'and', f: 'y', g: 'and', h: 'ee', ctx: '' };
   async function rejected(name, text, offer, discovery = true) {
     await respond(await request(name, text, discovery), offer, [filler]);
     // A valid swap in the same response proves the worker finished the request.
     await reading.locator('#story .fw-word[data-fr="y"]').waitFor();
-    await badge('', 'Lang Weave is on here');
-    await openPopup();
-    assert.equal(await popup('keepDiscovery'), null, name);
-    await closePopup();
-    await checkCount();
+    await noOffer();
   }
   await rejected('default', 'We borrowed a spool holding thread and mended the curtains today.', spool, false);
   await visit('setup');
-  await openPopup();
-  assert.equal((await popup('pageDiscovery'))?.checked, false, 'visible opt-in defaults off');
-  await popup('pageDiscovery', true);
-  await until(async () => (await stored('settings')).pageDiscovery, 'opt-in');
-  await closePopup();
+  await toggleDiscovery(true);
   await visit('unmatched', sewing);
   await until(() => worker.evaluate((text) => batches.some((batch) => batch.includes(text)), sewing), 'zero-match batch');
   await quiet();
@@ -188,7 +198,8 @@ try {
   console.log('PASS: no consent and no bundled matches each made zero requests. Default off used one normal request.');
 
   const personal = () => stored('personalVocabularyV1');
-  const entries = async () => (await personal())?.entries ?? [];
+  const entries = async () => (await personal()).entries;
+  const active = async () => (await entries()).filter((entry) => !entry.archived);
   const offered = async (word) => {
     await badge('+', 'New Spanish word from this page. Open Lang Weave to review it.');
     await openPopup();
@@ -197,30 +208,24 @@ try {
     for (const field of [word.o, word.f, word.g, word.ctx]) assert.ok(text.includes(field), text);
     await checkCount();
   };
-  const noOffer = async () => {
-    await badge('', 'Lang Weave is on here');
-    await openPopup();
-    assert.equal(await popup('keepDiscovery'), null);
-    await closePopup();
-    await checkCount();
-  };
   const first = await request('embroidery', sewing + ' We always sew with friends.');
   assert.match(first.prompt, /siempre = always/);
   await respond(first, thimble);
   await offered(thimble);
-  assert.deepEqual(await entries(), []);
+  assert.deepEqual(await active(), []);
+  assert.equal((await entries()).length, 1, 'only the archived entry before Keep');
   assert.equal(await reading.locator('.fw-word').count(), 0);
   assert.ok(await popup('keepDiscovery', true));
   await until(() => popup('reviewDiscovery'), 'Review after Keep');
   await badge('', 'Lang Weave is on here');
   const saved = await personal();
-  assert.equal(saved.entries.length, 1);
-  const { id, language, source, target, sense } = saved.entries[0];
+  assert.equal(saved.entries.length, 2);
+  const [{ id, language, source, target, sense }] = await active();
   assert.deepEqual([language, source, target, sense], ['es', thimble.o, thimble.f, thimble.g]);
   assert.equal(saved.history.es.learning.count, 1);
   assert.equal(saved.history.es.cards[id].reviews, 0);
   assert.doesNotMatch(JSON.stringify(saved), /reading\.example|embroidered linen|her thimble beside/);
-  await checkCount();
+  await quiet(); // Keeping must not immediately re-submit this same passage.
 
   const reviewOpened = browser.waitForEvent('page');
   await popup('reviewDiscovery', true);
@@ -242,6 +247,7 @@ try {
 
   const second = await request('mending', mending);
   assert.match(second.prompt, /LEARNING words[^\n]*\ndedal = thimble\nKNOWN words[^\n]*\nnone\n/);
+  assert.doesNotMatch(second.prompt, /embroidered linen|finger guard for sewing|her thimble beside/);
   await respond(second, spool, [{ o: 'thimble', f: 'dedal', g: 'thimble', h: '', ctx: 'her thimble from' }]);
   const reused = reading.locator('#story .fw-word[data-fr="dedal"]');
   await reused.waitFor();
@@ -262,12 +268,36 @@ try {
 
   await rejected('duplicate', 'She packed her thimble beside green silk and thread today.', thimble);
   await rejected('alias', 'We found a spool holding cotton and ribbon today.', { ...spool, f: 'idea' });
+  await rejected('archived', 'She built a loom for weaving scarves and blankets today.',
+    { o: 'loom', f: 'telar', g: 'frame for weaving', ctx: 'a loom for' });
   await rejected('ambiguous', 'We saw a crane lift timber and a crane fly over the lake today.',
     { o: 'crane', f: 'grúa', g: 'machine lifting timber', ctx: 'a crane lift' });
   await rejected('wrong-context', 'They bought a spool holding thread and ribbon today.', { ...spool, ctx: 'a spool beside' });
   await rejected('malformed', 'We saved a spool holding yarn and scraps today.', { ...spool, g: '<b>thread reel</b>' });
+  await request('broken-json', 'We chose a spool holding red thread and ribbon today.');
+  await reply('{"passages":[');
+  await badge('–', 'Model request failed; review still works');
+  await quiet();
   assert.deepEqual(await entries(), saved.entries);
-  console.log('PASS: duplicates, bundled alias, two senses, fabricated evidence and malformed fields rejected beside valid swaps.');
+  console.log('PASS: duplicate, known alias, archived word, two senses, fabricated evidence, malformed fields and broken JSON rejected.');
+
+  await respond(await request('redraw', 'We used a spool holding long strands of yarn today.'), spool);
+  await offered(spool);
+  await reading.locator('#story').evaluate((el) => el.remove());
+  await badge('', 'Lang Weave is on here');
+  assert.ok(await popup('keepDiscovery', true));
+  await until(async () => (await popup('discoveryStatus'))?.text.includes('expired'), 'stale Keep refused');
+  await closePopup();
+  assert.deepEqual(await entries(), saved.entries);
+
+  await respond(await request('expire', 'She packed a spool holding copper wire today.'), spool);
+  await offered(spool);
+  await closePopup();
+  await reading.waitForTimeout(21000);
+  await checkCount();
+  await noOffer(); // badge() waits through the end of the 25 second lifetime
+  assert.deepEqual(await entries(), saved.entries);
+  console.log('PASS: unattended offer expired on the active page without a request or saved word.');
 
   const late = await request('late', 'I chose a spool holding thread with my friends today.');
   await visit('replaced');
@@ -293,17 +323,10 @@ try {
   await reading.bringToFront();
   await noOffer();
 
-  await openPopup();
-  assert.equal((await popup('pageDiscovery')).checked, true);
-  await popup('pageDiscovery', true);
-  await until(async () => !(await stored('settings')).pageDiscovery, 'opt-out');
-  await closePopup();
+  await toggleDiscovery(false);
   await rejected('disabled', 'She chose a spool holding silk and cotton today.', spool, false);
   await visit('permission');
-  await openPopup();
-  await popup('pageDiscovery', true);
-  await until(async () => (await stored('settings')).pageDiscovery, 'opt-in again');
-  await closePopup();
+  await toggleDiscovery(true);
   const revoked = await request('revoked', 'We unwound a spool holding cotton with friends today.');
   assert.equal(await worker.evaluate(() => chrome.permissions.remove({ origins: ['https://reading.example/*'] })), true);
   await respond(revoked, spool);
@@ -311,11 +334,27 @@ try {
   await quiet();
   await visit('no-grant', 'We chose a spool holding cotton with friends today.');
   await quiet();
+  console.log('PASS: stale Keep, late response, sensitive site, consent withdrawal, opt-out and revoked host grant.');
+
+  // Keep spent the first of two slots. A normal introduction gets the last
+  // slot even when a valid suggestion comes back in that very same response.
+  await visit('restore');
+  await grantReadingSite(browser, worker);
+  const last = await request('last-slot', 'She fetched a spool holding silver thread today.');
+  assert.match(last.prompt, /hoy = today/);
+  await respond(last, spool, [{ o: 'today', f: 'hoy', g: 'today', h: 'oy', ctx: 'thread today' }]);
+  await reading.locator('#story .fw-word[data-fr="hoy"]').waitFor();
+  await until(async () => (await stored('recallReview')).cards.hoy, 'visible bundled introduction');
+  await noOffer();
+  await rejected('full', 'I borrowed a spool holding silk and yarn today.', spool, false);
+  assert.equal((await stored('recallReview')).learning.count, 1);
+  assert.equal((await personal()).history.es.learning.count, 1);
   assert.deepEqual(await entries(), saved.entries);
   assert.deepEqual(schedule(await card()), rated);
   assert.deepEqual((await stored('recallReview')).cards['la idea'], oldCard);
   console.log(`PASS: navigation, sensitive site, withdrawal, opt-out, revoked grant and existing progress. ${expected} intercepted requests, no live provider.`);
 
+  assert.equal(await worker.evaluate(() => chrome.permissions.remove({ origins: ['https://reading.example/*'] })), true);
   // Reopen the same profile with no provider shim, no reading tab and the host grant
   // still withdrawn. Verify durable identity and scheduling, not just a warm worker.
   const previousId = new URL(worker.url()).host;
