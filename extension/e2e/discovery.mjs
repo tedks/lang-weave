@@ -295,7 +295,8 @@ try {
   await closePopup();
   await reading.waitForTimeout(21000);
   await checkCount();
-  await noOffer(); // badge() waits through the end of the 25 second lifetime
+  await badge('', 'Lang Weave is on here'); // wait through the end of the 25 second lifetime
+  await noOffer();
   assert.deepEqual(await entries(), saved.entries);
   console.log('PASS: unattended offer expired on the active page without a request or saved word.');
 
